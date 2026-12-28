@@ -1,0 +1,116 @@
+% Test input only. These equations are transcribed by hand.
+% Run in build/stage7/latex with XeLaTeX; see build.ps1 next to this file.
+\documentclass{article}
+\usepackage[paperwidth=900bp,paperheight=240bp,margin=30bp]{geometry}
+\usepackage{amsmath,unicode-math}
+\pagestyle{empty}
+\setmainfont{times.ttf}[Path=/cygdrive/c/Windows/Fonts/,
+  ItalicFont=timesi.ttf,BoldFont=timesbd.ttf,BoldItalicFont=timesbi.ttf]
+\setmathfont{cambria.ttc}[Path=/cygdrive/c/Windows/Fonts/,FontIndex=1]
+\DeclareSymbolFont{variables}{TU}{\rmdefault}{m}{it}
+\DeclareSymbolFont{digits}{TU}{\rmdefault}{m}{n}
+% A bp is 1/72 inch, the unit used by Word and index.
+\newdimen\fullsize
+\ifdefined\paletteproof
+  \fullsize=\paletteproof bp
+\else
+  \fullsize=\jobname bp
+\fi
+\DeclareMathSizes{\fullsize}{\fullsize}{.58\fullsize}{.42\fullsize}
+
+% Windows Symbol has a (3,0) cmap, invisible to XeTeX's Unicode lookup.
+% GIDs are read from symbol.ttf by the test driver. No font files are changed.
+\input{symbol.tex}
+\newcommand{\symbolface}[3]{%
+  % XeTeX probes U+0020 on loading a font, Windows Symbol has only U+F020.
+  \tracinglostchars=0
+  \font\symbolfont="[/cygdrive/c/Windows/Fonts/#1]/OT:slant=#2" at #3\relax
+  \tracinglostchars=3
+  \symbolfont}
+\newcommand{\winsymbol}[2][0]{%
+  \text{\symbolface{symbol.ttf}{#1}{\fsize}\XeTeXglyph\csname gid#2\endcsname\relax}}
+\newcommand{\cellglyph}[3]{\hbox{\symbolface{#1}{#2}{\fullsize}\XeTeXglyph#3\relax}}
+\makeatletter
+\def\fsize{\f@size pt}
+\makeatother
+\newcommand{\slantsymbol}[1]{\winsymbol[.333333]{#1}}
+\newcommand{\eq}{\mathrel{\winsymbol{3D}}}
+\newcommand{\plus}{\mathbin{\winsymbol{2B}}}
+\newcommand{\subtract}{\mathbin{\winsymbol{2D}}}
+\newcommand{\lp}{\mathopen{\winsymbol{28}}}
+\newcommand{\rp}{\mathclose{\winsymbol{29}}}
+\newcommand{\idzero}{\lp 0\rp}
+\newcommand{\idj}{\lp j\rp}
+
+\newwrite\measurements
+\immediate\openout\measurements=\jobname.csv
+\immediate\write\measurements{page,width,height,depth}
+\ExplSyntaxOn
+\cs_new_eq:NN \inbp \dim_to_decimal_in_bp:n
+\cs_new_protected:Npn \useletters {
+  \int_step_inline:nnn {65}{90}{\Umathcode ##1 = 0~\symvariables~##1\relax}
+  \int_step_inline:nnn {97}{122}{\Umathcode ##1 = 0~\symvariables~##1\relax}
+  \int_step_inline:nnn {48}{57}{\Umathcode ##1 = 0~\symdigits~##1\relax}
+  \Umathcode 44 = 6~\symdigits~44\relax
+}
+\ExplSyntaxOff
+\newcommand{\sample}[1]{%
+  \setbox0=\hbox{$\displaystyle #1$}%
+  \immediate\write\measurements{\thepage,\inbp{\wd0},\inbp{\ht0},\inbp{\dp0}}%
+  \noindent\rule{0pt}{90bp}a\kern\fullsize\box0\kern\fullsize a\par\newpage}
+
+\begin{document}
+\fontsize{\fullsize}{1.2\fullsize}\selectfont
+\useletters
+\ifdefined\paletteproof
+\input{cells.tex}
+\else
+\renewcommand{\chi}{\slantsymbol{63}}
+\renewcommand{\epsilon}{\slantsymbol{65}}
+\renewcommand{\xi}{\slantsymbol{78}}
+\renewcommand{\zeta}{\slantsymbol{7A}}
+\renewcommand{\alpha}{\slantsymbol{61}}
+\renewcommand{\lambda}{\slantsymbol{6C}}
+\renewcommand{\eta}{\slantsymbol{68}}
+\renewcommand{\Delta}{\winsymbol{44}}
+\renewcommand{\Gamma}{\winsymbol{47}}
+\renewcommand{\Omega}{\winsymbol{57}}
+\renewcommand{\infty}{\winsymbol{A5}}
+\renewcommand{\partial}{\winsymbol{B6}}
+\renewcommand{\nabla}{\winsymbol{D1}}
+
+\sample{\sqrt{a}}
+\sample{a_1f}
+\sample{\chi^{\idzero}\eq\sum_{k\eq 0}^{\infty}
+  \epsilon^k\chi_k^{\idzero}\lp\xi,\zeta\rp}
+\sample{N\left(\chi_2^{\idj}\right)\eq\iint
+  \left(2b\frac{\partial^2\chi_0^{\idj}}{\partial s^2}
+    \plus\lambda_0\chi_0^{\idj}\right)d\eta_j d\eta_j
+  \subtract 3\frac{\partial^2\chi_0^{\idj}}{\partial s^2}}
+\sample{\lambda_1\eq\subtract\frac{
+  \displaystyle\iint\limits_{\Omega} L\left(\chi_0^{\idzero}\right)\chi_1^{\idzero}dS
+  \plus B\left(\chi_1^{\idzero},\chi_0^{\idzero}\right)}{
+  \displaystyle\iint\limits_{\Omega}
+  \left(\nabla^2\chi_0^{\idzero}\subtract b\chi_0^{\idzero}\right)\chi_0^{\idzero}dS}}
+\sample{B\lp u,v\rp\eq b\oint\limits_{\Gamma}
+  \left(\frac{\partial\Delta u}{\partial n}v\subtract
+    \Delta u\frac{\partial v}{\partial n}\plus
+    \frac{\partial u}{\partial n}\Delta v\subtract
+    u\frac{\partial\Delta v}{\partial n}\right)ds
+  \plus\lambda_0\oint\limits_{\Gamma}
+  \left(\frac{\partial u}{\partial n}v\subtract u\frac{\partial v}{\partial n}\right)ds}
+\sample{a\eq b}
+\sample{\text{a=b}}
+\sample{f\lp z\rp}
+\sample{\mathop{\text{sin}}\nolimits\lp\alpha\rp}
+\sample{A_{\textit{мин}}^{k\plus 1}}
+\sample{\left(\frac{x\plus 1}{a}\right)\eq\sum_{i\eq 1}^n x_i}
+\sample{\frac{x\plus 1}{\sqrt{a}}\eq\sum_{i\eq 1}^n x_i\plus\oint_{\Gamma} f\lp z\rp\,dz}
+\sample{\int_0^1\frac{x^2}{\sqrt{1\subtract x^2}}\,dx\quad\sqrt[3]{\sqrt{x}}}
+\sample{\int\limits_0^1\frac{x^2}{\sqrt{1\subtract x^2}}\,dx\quad\sqrt[3]{\sqrt{x}}}
+\sample{\left\{\frac{a}{\dfrac{b}{\dfrac{c}{\dfrac{d}{e}}}}\right\}
+  \xrightarrow[n\mathrel{\winsymbol{AE}}\infty]{a\plus b\plus c\plus d\plus e\plus f}}
+\sample{\oint 0a}
+\fi
+\immediate\closeout\measurements
+\end{document}

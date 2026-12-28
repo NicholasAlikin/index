@@ -1,0 +1,42 @@
+# Fdb version 4
+["xdvipdfmx"] 0 "reference.xdv" "reference.pdf" "reference" 0 -1
+  "reference.xdv" 0 -1 0 "xelatex"
+  (generated)
+  "reference.pdf"
+  (rewritten before read)
+["xelatex"] 1798370005.34466 "c:/tools/index/tests/latex/reference.tex" "reference.xdv" "reference" 1798370008.24792 2
+  "/usr/share/texmf-dist/tex/generic/iftex/iftex.sty" 1744829156 7984 7dbb9280f03c0a315425f1b4f35d43ee ""
+  "/usr/share/texmf-dist/tex/generic/iftex/ifvtex.sty" 1744829156 1057 525c2192b5febbd8c1f662c9468335bb ""
+  "/usr/share/texmf-dist/tex/latex/amsmath/amsbsy.sty" 1744853138 2222 2166a1f7827be30ddc30434e5efcee1b ""
+  "/usr/share/texmf-dist/tex/latex/amsmath/amsgen.sty" 1744853138 4173 d22509bc0c91281d991b2de7c88720dd ""
+  "/usr/share/texmf-dist/tex/latex/amsmath/amsmath.sty" 1744853138 88370 c780f23aea0ece6add91e09b44dca2cd ""
+  "/usr/share/texmf-dist/tex/latex/amsmath/amsopn.sty" 1744853138 4474 23ca1d3a79a57b405388059456d0a8df ""
+  "/usr/share/texmf-dist/tex/latex/amsmath/amstext.sty" 1744853139 2444 71618ea5f2377e33b04fb97afdd0eac2 ""
+  "/usr/share/texmf-dist/tex/latex/base/article.cls" 1744853285 20144 63d8bacaf52e5abf4db3bc322373e1d4 ""
+  "/usr/share/texmf-dist/tex/latex/base/fix-cm.sty" 1744853288 14741 6ad9efc94c78efc56749b0f059d15546 ""
+  "/usr/share/texmf-dist/tex/latex/base/fontenc.sty" 1744853289 5275 0d62fb62162c7ab056e941ef18c5076d ""
+  "/usr/share/texmf-dist/tex/latex/base/size10.clo" 1744853299 8448 5cf247d4bd0c7d5d711bbbdf111fae2e ""
+  "/usr/share/texmf-dist/tex/latex/base/ts1enc.def" 1744853304 8090 bcb38b4f148e75e16d2c33225dbca53b ""
+  "/usr/share/texmf-dist/tex/latex/fontspec/fontspec-xetex.sty" 1744856910 164981 148a15871e0e3c3101b8203733535af2 ""
+  "/usr/share/texmf-dist/tex/latex/fontspec/fontspec.cfg" 1744856911 549 c4adac819276241fea8eb79c5ab7b99e ""
+  "/usr/share/texmf-dist/tex/latex/fontspec/fontspec.sty" 1744856911 3755 4872b99d810c024f9c09bb1c62ffee3b ""
+  "/usr/share/texmf-dist/tex/latex/geometry/geometry.sty" 1744853267 41601 9cf6c5257b1bc7af01a58859749dd37a ""
+  "/usr/share/texmf-dist/tex/latex/graphics/keyval.sty" 1744853269 2671 70891d50dac933918b827d326687c6e8 ""
+  "/usr/share/texmf-dist/tex/latex/l3backend/l3backend-xetex.def" 1744853279 31593 96a7f07a08af85a2bbfee2e0a9cdbb50 ""
+  "/usr/share/texmf-dist/tex/latex/l3kernel/expl3.sty" 1744853280 6565 f51d809db6193fae7b06c1bc26ca8f75 ""
+  "/usr/share/texmf-dist/tex/latex/l3packages/l3keys2e/l3keys2e.sty" 1744853282 4674 22943918cc84173478a588d6efbc800b ""
+  "/usr/share/texmf-dist/tex/latex/l3packages/xparse/xparse.sty" 1744853283 9783 ab4bee47700c04aadedb8da27591b0ab ""
+  "/usr/share/texmf-dist/tex/latex/unicode-math/unicode-math-table.tex" 1744857027 241443 1a7594ad34b6e3e9ee4c5855f2c3ee83 ""
+  "/usr/share/texmf-dist/tex/latex/unicode-math/unicode-math-xetex.sty" 1744857027 131459 a23c98c9e5ecfc17568c7bc94fda1317 ""
+  "/usr/share/texmf-dist/tex/latex/unicode-math/unicode-math.sty" 1744857027 1474 b42cfbe849cb22ed1c0632800327884f ""
+  "/usr/share/texmf-dist/web2c/texmf.cnf" 1744829201 42714 b9ae4d764e6f1bc843bbf9bac3699773 ""
+  "/var/lib/texmf/web2c/xetex/xelatex.fmt" 1779633189 5635155 32c2c71f0d144e4c4c942d7f9aff7c45 ""
+  "c:/tools/index/tests/latex/reference.tex" 1798370001.70672 4868 db283c667eb0826084136a09eb5da317 ""
+  "reference.aux" 1798370005.34371 32 3985256e7290058c681f74d7a3565a19 "xelatex"
+  "reference.tex" 1798370001.70672 4868 db283c667eb0826084136a09eb5da317 ""
+  "symbol.tex" 0 -1 0 ""
+  (generated)
+  "reference.aux"
+  "reference.log"
+  "reference.xdv"
+  (rewritten before read)

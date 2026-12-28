@@ -1,0 +1,70 @@
+#include "MatrixIds.h"
+
+IDD_MATRIX DIALOGEX 0, 0, 303, 204
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Матрица"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "&Строк", -1, 10, 23, 49, 11
+    EDITTEXT IDC_MATRIX_ROWS, 61, 22, 24, 10, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT "С&толбцов", -1, 10, 43, 49, 11
+    EDITTEXT IDC_MATRIX_COLS, 61, 42, 24, 10, ES_NUMBER | ES_AUTOHSCROLL
+
+    AUTOCHECKBOX "Равная &ширина столбцов", IDC_MATRIX_EQUAL_COLS, 100, 8, 131, 12
+    LTEXT "Выравнивание столбцов", -1, 100, 25, 131, 11
+    AUTORADIOBUTTON "В&лево", IDC_MATRIX_LEFT, 105, 37, 61, 12, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "По &центру", IDC_MATRIX_CENTER, 105, 50, 61, 12
+    AUTORADIOBUTTON "В&право", IDC_MATRIX_RIGHT, 105, 63, 61, 12
+    AUTORADIOBUTTON "По &=", IDC_MATRIX_EQUALS, 166, 37, 57, 12
+    AUTORADIOBUTTON "По &запятой", IDC_MATRIX_DECIMAL, 166, 50, 62, 12
+
+    AUTOCHECKBOX "Равная в&ысота строк", IDC_MATRIX_EQUAL_ROWS, 10, 78, 99, 12, WS_GROUP
+    LTEXT "Выравнивание строк", -1, 10, 95, 98, 11
+    AUTORADIOBUTTON "По &верху", IDC_MATRIX_TOP, 15, 107, 88, 12, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "По &базовой линии", IDC_MATRIX_BASELINE, 15, 120, 88, 12
+    AUTORADIOBUTTON "По &низу", IDC_MATRIX_BOTTOM, 15, 133, 88, 12
+
+    LTEXT "Щёлкните между ячейками или с краю сетки. Повторный щелчок меняет вид линии.", IDC_MATRIX_NOTE, 10, 151, 96, 46
+    CONTROL "Разделительные линии", IDC_MATRIX_GRID, "Static", SS_OWNERDRAW | SS_NOTIFY | WS_BORDER | WS_GROUP | WS_TABSTOP | WS_HSCROLL | WS_VSCROLL, 112, 78, 115, 117
+    PUSHBUTTON "&Убрать линии", IDC_MATRIX_CLEAR, 233, 178, 61, 17
+    DEFPUSHBUTTON "ОК", IDOK, 233, 8, 61, 17
+    PUSHBUTTON "Отмена", IDCANCEL, 233, 30, 61, 17
+    PUSHBUTTON "Справка", IDC_MATRIX_HELP, 233, 52, 61, 17
+END
+
+IDD_MATRIX_HELP DIALOGEX 0, 0, 304, 278
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Матрицы — сочетания клавиш"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Нажмите Ctrl+M, отпустите клавиши и наберите вторую часть сочетания. Для правки поставьте курсор в нужную ячейку.", -1, 10, 9, 284, 25
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 10, 36, 284, 1
+    LTEXT "Ctrl+M, N", -1, 10, 43, 102, 11
+    LTEXT "Создать матрицу", -1, 117, 43, 177, 11
+    LTEXT "Ctrl+M, 2 / 3 / 4", -1, 10, 57, 102, 11
+    LTEXT "Вставить матрицу 2×2, 3×3 или 4×4", -1, 117, 57, 177, 11
+    LTEXT "Ctrl+M, C", -1, 10, 71, 102, 11
+    LTEXT "Изменить параметры матрицы", -1, 117, 71, 177, 11
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 10, 87, 284, 1
+    LTEXT "Ctrl+M, A", -1, 10, 94, 102, 11
+    LTEXT "Вставить строку выше", -1, 117, 94, 177, 11
+    LTEXT "Ctrl+M, B", -1, 10, 108, 102, 11
+    LTEXT "Вставить строку ниже", -1, 117, 108, 177, 11
+    LTEXT "Ctrl+M, L", -1, 10, 122, 102, 11
+    LTEXT "Вставить столбец слева", -1, 117, 122, 177, 11
+    LTEXT "Ctrl+M, R", -1, 10, 136, 102, 11
+    LTEXT "Вставить столбец справа", -1, 117, 136, 177, 11
+    LTEXT "Ctrl+M, D", -1, 10, 150, 102, 11
+    LTEXT "Удалить текущую строку", -1, 117, 150, 177, 11
+    LTEXT "Ctrl+M, Shift+D", -1, 10, 164, 102, 11
+    LTEXT "Удалить текущий столбец", -1, 117, 164, 177, 11
+    CONTROL "", -1, "Static", SS_ETCHEDHORZ, 10, 180, 284, 1
+    LTEXT "Tab / Shift+Tab", -1, 10, 187, 102, 11
+    LTEXT "Следующее или предыдущее поле", -1, 117, 187, 177, 11
+    LTEXT "↑ / ↓", -1, 10, 201, 102, 11
+    LTEXT "Перейти на строку выше или ниже", -1, 117, 201, 177, 11
+    LTEXT "Ctrl+Z", -1, 10, 215, 102, 11
+    LTEXT "Отменить последнее действие", -1, 117, 215, 177, 11
+    LTEXT "В окне «Матрица» перейдите к сетке клавишей Tab. Стрелками выберите границу, пробелом измените вид линии.", -1, 10, 237, 207, 34
+    DEFPUSHBUTTON "Закрыть", IDOK, 233, 252, 61, 17
+END

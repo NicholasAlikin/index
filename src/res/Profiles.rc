@@ -1,0 +1,2 @@
+#include "resource.h"
+IDR_TENSOR14 RCDATA "Tensor14.eqp"

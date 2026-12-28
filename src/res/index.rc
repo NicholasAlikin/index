@@ -1,0 +1,166 @@
+#include "resource.h"
+#include <afxres.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_RUSSIAN, SUBLANG_DEFAULT
+
+IDR_FORMULA ICON "index.ico"
+
+STRINGTABLE
+BEGIN
+    AFX_IDS_APP_TITLE "index"
+    IDR_FORMULA "index\nФормула \nФормула index\n\n\nEquation.index.1\nindex — формула"
+END
+
+IDR_FORMULA MENU
+BEGIN
+    POPUP "&Файл"
+    BEGIN
+        MENUITEM "&Обновить в Word\tCtrl+S", ID_FORMULA_SAVE
+        MENUITEM "Копировать &всю формулу\tCtrl+Shift+C", ID_FORMULA_COPY_OBJECT
+        MENUITEM SEPARATOR
+        MENUITEM "&Закрыть\tAlt+F4", ID_FORMULA_CANCEL
+    END
+    POPUP "&Правка"
+    BEGIN
+        MENUITEM "&Отменить\tCtrl+Z", ID_EDIT_UNDO
+        MENUITEM SEPARATOR
+        MENUITEM "В&ырезать\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Копировать\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "Вст&авить\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM SEPARATOR
+        MENUITEM "Вставить &LaTeX…\tCtrl+Alt+V", ID_LATEX_INSERT
+        MENUITEM "Копировать как LaTe&X\tCtrl+Alt+C", ID_LATEX_COPY
+        MENUITEM SEPARATOR
+        MENUITEM "Выделить вс&ё\tCtrl+A", ID_EDIT_SELECT_ALL
+    END
+    POPUP "&Вид"
+    BEGIN
+        MENUITEM "&Масштаб…", ID_VIEW_ZOOM
+        MENUITEM "&Увеличить\tCtrl+=", ID_VIEW_ZOOM_IN
+        MENUITEM "У&меньшить\tCtrl+−", ID_VIEW_ZOOM_OUT
+    END
+    POPUP "&Матрица"
+    BEGIN
+        MENUITEM "&Создать…\tCtrl+M, N", ID_MATRIX_NEW
+        MENUITEM "&Изменить…\tCtrl+M, C", ID_MATRIX_CHANGE
+        MENUITEM SEPARATOR
+        MENUITEM "Добавить строку &выше\tCtrl+M, A", ID_MATRIX_ABOVE
+        MENUITEM "Добавить строку &ниже\tCtrl+M, B", ID_MATRIX_BELOW
+        MENUITEM "Добавить столбец с&лева\tCtrl+M, L", ID_MATRIX_LEFT
+        MENUITEM "Добавить столбец с&права\tCtrl+M, R", ID_MATRIX_RIGHT
+        MENUITEM SEPARATOR
+        MENUITEM "Удалить с&троку\tCtrl+M, D", ID_MATRIX_DELETE_ROW
+        MENUITEM "Удалить стол&бец\tCtrl+M, Shift+D", ID_MATRIX_DELETE_COLUMN
+        MENUITEM SEPARATOR
+        MENUITEM "Сочетания &клавиш…", ID_MATRIX_HELP
+    END
+    POPUP "&Стиль"
+    BEGIN
+        MENUITEM "&Математика\tCtrl++", ID_STYLE_MATH
+        MENUITEM "&Текст\tCtrl+Shift+E", ID_STYLE_TEXT
+        MENUITEM "&Функция\tCtrl+Shift+F", ID_STYLE_FUNCTION
+        MENUITEM "&Переменная\tCtrl+Shift+V", ID_STYLE_VARIABLE
+        MENUITEM "&Греческий\tCtrl+Shift+G", ID_STYLE_GREEK
+        MENUITEM "&Вектор-матрица\tCtrl+Shift+B", ID_STYLE_VECTOR
+        MENUITEM "Пользователя &1\tCtrl+Shift+U", ID_STYLE_USER1
+        MENUITEM "Пользователя &2\tCtrl+Alt+Shift+U", ID_STYLE_USER2
+        MENUITEM "&Другой…", ID_STYLE_OTHER
+        MENUITEM SEPARATOR
+        MENUITEM "&Определить…", ID_STYLE_DEFINE
+    END
+    POPUP "&Размер"
+    BEGIN
+        MENUITEM "&Авто", ID_SIZE_AUTO
+        MENUITEM "&Обычный", ID_SIZE_FULL
+        MENUITEM "&Индекс", ID_SIZE_SCRIPT
+        MENUITEM "Малый индекс", ID_SIZE_SMALL_SCRIPT
+        MENUITEM "&Символ", ID_SIZE_SYMBOL
+        MENUITEM "Малый символ", ID_SIZE_SMALL_SYMBOL
+        MENUITEM "Пользователя &1", ID_SIZE_USER1
+        MENUITEM "Пользователя &2", ID_SIZE_USER2
+        MENUITEM "&Другой…", ID_SIZE_OTHER
+        MENUITEM SEPARATOR
+        MENUITEM "&Увеличить\tCtrl+Shift+>", ID_SIZE_LARGER
+        MENUITEM "У&меньшить\tCtrl+Shift+<", ID_SIZE_SMALLER
+        MENUITEM SEPARATOR
+        MENUITEM "О&пределить…", ID_SIZE_DEFINE
+    END
+    POPUP "С&правка"
+    BEGIN
+        MENUITEM "&Ввод и работа с Word\tF1", ID_FORMULA_HELP
+    END
+END
+
+IDR_FORMULA ACCELERATORS
+BEGIN
+    "S", ID_FORMULA_SAVE, VIRTKEY, CONTROL, NOINVERT
+    "C", ID_FORMULA_COPY_OBJECT, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    "Z", ID_EDIT_UNDO, VIRTKEY, CONTROL, NOINVERT
+    "X", ID_EDIT_CUT, VIRTKEY, CONTROL, NOINVERT
+    "C", ID_EDIT_COPY, VIRTKEY, CONTROL, NOINVERT
+    "V", ID_EDIT_PASTE, VIRTKEY, CONTROL, NOINVERT
+    "V", ID_LATEX_INSERT, VIRTKEY, CONTROL, ALT, NOINVERT
+    "C", ID_LATEX_COPY, VIRTKEY, CONTROL, ALT, NOINVERT
+    "A", ID_EDIT_SELECT_ALL, VIRTKEY, CONTROL, NOINVERT
+    "H", ID_SCRIPT_UPPER, VIRTKEY, CONTROL, NOINVERT
+    "L", ID_SCRIPT_LOWER, VIRTKEY, CONTROL, NOINVERT
+    "J", ID_SCRIPT_BOTH, VIRTKEY, CONTROL, NOINVERT
+    VK_OEM_PLUS, ID_VIEW_ZOOM_IN, VIRTKEY, CONTROL, NOINVERT
+    VK_OEM_PLUS, ID_STYLE_MATH, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    "E", ID_STYLE_TEXT, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    "F", ID_STYLE_FUNCTION, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    "V", ID_STYLE_VARIABLE, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    "G", ID_STYLE_GREEK, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    "B", ID_STYLE_VECTOR, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    "U", ID_STYLE_USER1, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    "U", ID_STYLE_USER2, VIRTKEY, CONTROL, ALT, SHIFT, NOINVERT
+    "G", ID_ONCE_GREEK, VIRTKEY, CONTROL, NOINVERT
+    "B", ID_ONCE_VECTOR, VIRTKEY, CONTROL, NOINVERT
+    "U", ID_ONCE_USER1, VIRTKEY, CONTROL, NOINVERT
+    "U", ID_ONCE_USER2, VIRTKEY, CONTROL, ALT, NOINVERT
+    VK_OEM_PERIOD, ID_SIZE_LARGER, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    VK_OEM_COMMA, ID_SIZE_SMALLER, VIRTKEY, CONTROL, SHIFT, NOINVERT
+    VK_OEM_MINUS, ID_VIEW_ZOOM_OUT, VIRTKEY, CONTROL, NOINVERT
+    VK_ADD, ID_VIEW_ZOOM_IN, VIRTKEY, CONTROL, NOINVERT
+    VK_SUBTRACT, ID_VIEW_ZOOM_OUT, VIRTKEY, CONTROL, NOINVERT
+    VK_F1, ID_FORMULA_HELP, VIRTKEY, NOINVERT
+END
+
+IDD_ZOOM DIALOGEX 0, 0, 139, 60
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Масштаб"
+FONT 9, "Segoe UI"
+BEGIN
+    GROUPBOX "Увеличение", -1, 5, 3, 86, 52
+    AUTORADIOBUTTON "&800%", IDC_ZOOM_800, 10, 11, 34, 11, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "&400%", IDC_ZOOM_400, 49, 11, 34, 11
+    AUTORADIOBUTTON "&200%", IDC_ZOOM_200, 10, 24, 34, 11
+    AUTORADIOBUTTON "&100%", IDC_ZOOM_100, 49, 24, 34, 11
+    AUTORADIOBUTTON "&Другое", IDC_ZOOM_OTHER, 10, 37, 38, 11
+    EDITTEXT IDC_ZOOM_VALUE, 49, 37, 29, 10, ES_AUTOHSCROLL | WS_GROUP
+    DEFPUSHBUTTON "ОК", IDOK, 96, 7, 38, 13, WS_GROUP
+    PUSHBUTTON "Отмена", IDCANCEL, 96, 24, 38, 13
+END
+
+IDD_LATEX DIALOGEX 0, 0, 382, 228
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Вставить LaTeX"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "&Код LaTeX", -1, 10, 9, 70, 11
+    RTEXT "Без обрамления или внутри $…$,  \\(…\\),  \\[…\\]", -1, 90, 9, 282, 11
+    EDITTEXT IDC_LATEX_SOURCE, 10, 22, 362, 54, ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | ES_NOHIDESEL | WS_VSCROLL
+    LTEXT "Предпросмотр", -1, 10, 83, 150, 11
+    CONTROL "", IDC_PREVIEW, "Static", SS_OWNERDRAW | WS_BORDER, 10, 96, 362, 72
+    LTEXT "", IDC_LATEX_STATUS, 10, 175, 362, 23, SS_NOPREFIX
+    PUSHBUTTON "&К ошибке", IDC_LATEX_ERROR, 10, 201, 77, 17
+    DEFPUSHBUTTON "Вставить", IDOK, 202, 201, 100, 17
+    PUSHBUTTON "Отмена", IDCANCEL, 308, 201, 64, 17
+END
+
+#include "StyleDialogs.rc2"
+#include "MatrixDialog.rc2"
+#include <l.rus\afxres.rc>
+#include <l.rus\afxolecl.rc>
+#include <l.rus\afxolesv.rc>
