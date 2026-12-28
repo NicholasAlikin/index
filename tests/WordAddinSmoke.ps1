@@ -75,24 +75,32 @@ function Open-IndexTab {
 
 function Test-ShortcutSwitch {
     $frame = Open-IndexTab
-    $button = Find-RibbonItem $frame 'Клавиши для index'
-    $toggle = $button.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    $group = Find-RibbonItem $frame 'Сочетания клавиш'
+    $left = Find-RibbonItem $group 'index'
+    $right = Find-RibbonItem $group 'MathType'
     $mathType = @($word.AddIns | Where-Object { $_.Installed -and $_.Name -like 'MathType Commands*' })
     if (!$mathType.Count) {
-        if ($button.Current.IsEnabled -or $toggle.Current.ToggleState -ne 'On') { throw 'Expected index only.' }
+        $switch = Find-RibbonItem $group 'Сочетания клавиш — index'
+        if ($left.Current.IsEnabled -or $right.Current.IsEnabled -or $switch.Current.IsEnabled) { throw 'Expected index only.' }
         Write-Host 'PASS: Q shortcuts belong to index without the MathType template.'
         return
     }
-    if (!$button.Current.IsEnabled -or $toggle.Current.ToggleState -ne 'Off') { throw 'Expected MathType defaults.' }
+    $switch = Find-RibbonItem $group 'Сочетания клавиш — MathType'
+    if (!$switch.Current.IsEnabled -or $left.Current.BoundingRectangle.Right -gt $switch.Current.BoundingRectangle.Left -or
+        $switch.Current.BoundingRectangle.Right -gt $right.Current.BoundingRectangle.Left) { throw 'Unexpected switch layout.' }
     $keys = 1617,1105,1361 # Ctrl+Alt+Q, Alt+Q, Alt+Shift+Q
     $before = foreach ($key in $keys) { $word.FindKey($key).Command }
-    foreach ($state in 'On','Off') {
-        $toggle.Toggle()
+    foreach ($action in 'index','index','MathType','switch','switch') {
+        $button = if ($action -eq 'switch') { $switch } else { Find-RibbonItem $group $action }
+        $state = if ($action -ne 'switch') { $action } elseif ($state -eq 'index') { 'MathType' } else { 'index' }
+        $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         Start-Sleep -Milliseconds 350
+        $switch = Find-RibbonItem $group "Сочетания клавиш — $state"
         $saved = @($doc.Variables | Where-Object { $_.Name -eq 'IndexEquationShortcuts' -and $_.Value -eq 'index' })
-        if ($toggle.Current.ToggleState -ne $state -or [bool]$saved.Count -ne ($state -eq 'On')) {
-            throw "Wrong shortcut preference after toggle to $state."
+        if ([bool]$saved.Count -ne ($state -eq 'index')) {
+            throw "Wrong shortcut preference after switching to $state."
         }
+        if ($action -eq 'switch') { Save-WindowCapture ([IntPtr]$doc.ActiveWindow.Hwnd) "word-switch-$state.png" }
         $after = foreach ($key in $keys) { $word.FindKey($key).Command }
         if (($before -join '|') -ne ($after -join '|')) { throw 'Template bindings changed.' }
     }

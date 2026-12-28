@@ -71,6 +71,23 @@ int Geometry()
     CHECK(blank.Size().Height() > fraction.Size().Height());
     CHECK(Near(12 * ViewTransform::PixelsPerPoint(144 * 200), 48));
     for (double size : {10., 12., 14.}) {
+        for (auto style : {Style::Math, Style::Text}) for (auto kind : {Formula::sub, Formula::sup}) {
+            for (bool both : {false, true}) {
+                f.Load(L"");
+                auto profile = f.Data().profile;
+                profile.sizes[0] = {size};
+                f.SetProfile(profile);
+                f.SetStyle(style);
+                f.Once(Style::Greek);
+                CHECK(f.Insert(L"l"));
+                const double x = Render::Layout(f.Data()).Caret(1).left;
+                CHECK(f.Script(kind, both));
+                const auto indexed = Render::Layout(f.Data());
+                CHECK(Near(indexed.Caret(1).left, x));
+                CHECK(indexed.Caret(1).left < indexed.Cell(2).left);
+                CHECK(indexed.Hit({x, indexed.Caret(1).Center().y}) == 1);
+            }
+        }
         for (auto sample : {L"a\001" L"1\003f", L"a\001" L"1\003\002n\003f", L"a\002n\003\001" L"1\003f"}) {
             f.Load(sample);
             auto profile = f.Data().profile;
@@ -447,6 +464,42 @@ int Output()
     HBITMAP image = CreateDIBSection(memory, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
     CHECK(memory && image && pixels);
     auto old = SelectObject(memory, image);
+    for (auto text : {L"\ue118e123\004sda\003", L"\ue118\001" L"32\003\002" L"312\003\004\003"}) {
+        f.Load(text);
+        const auto layout = Render::Layout(f.Data());
+        for (UINT dpi : {96, 144, 192}) for (int zoom : {100, 140, 200, 400}) {
+            ViewTransform view{ViewTransform::PixelsPerPoint(dpi * zoom), {5.4, 12.6}};
+            const auto pen = MulDiv(1, dpi, 96);
+            for (int i = 1; i < f.Size(); ++i) {
+                if (layout.IsColumnJoin(i)) continue;
+                f.Move(i);
+                const auto caret = Render::PixelCaret(layout, f, view, dpi);
+                CHECK(caret.stem.right - caret.stem.left == pen);
+                CHECK(caret.underline.bottom - caret.underline.top == pen);
+                CHECK(caret.underline.bottom == caret.stem.bottom);
+                CHECK(caret.underline.left <= caret.stem.left && caret.underline.right >= caret.stem.left);
+                if (auto row = layout.SelectedLine(f.LineStart(), f.LineEnd())) {
+                    CHECK(caret.underline.top > view.Screen({0, row->bottom}).y);
+                    CHECK(caret.stem.top <= view.Screen({0, row->top}).y);
+                }
+            }
+        }
+        f.Move(1);
+        f.Move(f.LineEnd());
+        const ViewTransform view{192 * 2. / 72, {6, 12}};
+        const auto caret = Render::PixelCaret(layout, f, view, 192);
+        const auto bar = layout.Shapes().front().path.front().y;
+        CHECK(caret.underline.bottom < view.Screen({0, bar}).y);
+        for (bool visible : {true, false}) {
+            FillRect(memory, &clip, GetSysColorBrush(COLOR_WINDOW));
+            Render::DrawScreen(memory, clip, layout, view, &f, visible ? &caret : nullptr);
+            const auto expected = GetSysColor(visible ? COLOR_WINDOWTEXT : COLOR_WINDOW);
+            CHECK(GetPixel(memory, caret.stem.left, caret.stem.top) == expected);
+            CHECK(GetPixel(memory, caret.underline.left, caret.underline.top) == expected);
+            CHECK(GetPixel(memory, caret.underline.left, caret.underline.top - 1) == GetSysColor(COLOR_WINDOW));
+        }
+    }
+    f.LoadData(original);
     for (HRESULT failure : {S_OK, D2DERR_RECREATE_TARGET, E_OUTOFMEMORY, S_OK}) {
         FillRect(memory, &clip, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
         Render::FailNextPaint(failure);

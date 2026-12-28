@@ -23,6 +23,24 @@ RECT PixelRect(Box box, ViewTransform view)
     return {x, y, (std::max)(x+1, std::lround(b.x)), (std::max)(y+1, std::lround(b.y))};
 }
 
+CaretRects PixelCaret(const FormulaLayout& layout, const Formula& f, ViewTransform view, UINT dpi)
+{
+    // Both strokes are one logical screen pixel, independent of formula zoom
+    // and of the fractional position of the insertion stop.
+    const LONG pen = (std::max)(1, MulDiv(1, dpi, 96));
+    auto stem = PixelRect(layout.InputCaret(f), view);
+    stem.right = stem.left + pen;
+    const auto line = layout.InputLine(f.Caret());
+    if (!line || f.Selected()) return {stem, {}};
+    if (!layout.Stops()[f.Caret()].blank && line->Height() > 0) {
+        // Clear the last pixel of the whole row, including nested objects.
+        stem.top = (std::min)(stem.top, LONG(std::floor(view.Screen({0, line->top}).y)) - 1);
+        stem.bottom = LONG(std::ceil(view.Screen({0, line->bottom}).y)) + 1 + pen;
+    }
+    const auto span = PixelRect(*line, view);
+    return {stem, {span.left, stem.bottom - pen, span.right, stem.bottom}};
+}
+
 namespace {
 void Fill(HDC dc, RECT rect, COLORREF color)
 {
@@ -51,20 +69,6 @@ void Fields(HDC dc, const FormulaLayout& layout, ViewTransform view, const Formu
             Fill(dc, {r.left, y, r.left + pen, end}, green);
             Fill(dc, {r.right - pen, y, r.right, end}, green);
         }
-    }
-}
-
-void Insertion(HDC dc, const FormulaLayout& layout, ViewTransform view, const Formula& f)
-{
-    const auto r = PixelRect(layout.InputCaret(f), view);
-    const auto ink = ::GetSysColor(COLOR_WINDOWTEXT);
-    Fill(dc, r, ink);
-    const auto blank = layout.Stops()[f.Caret()].blank;
-    if (f.FieldStart() || blank) {
-        const auto left = layout.Stops()[f.LineStart()].x, right = layout.Stops()[f.LineEnd()].x + blank;
-        const auto thickness = (std::max)(1L, r.right - r.left - 1);
-        Fill(dc, {std::lround(view.origin.x + left * view.scale), r.bottom - thickness,
-                  std::lround(view.origin.x + right * view.scale), r.bottom}, ink);
     }
 }
 
@@ -139,7 +143,7 @@ private:
 }
 
 void DrawScreen(HDC dc, RECT clip, const FormulaLayout& layout, ViewTransform view,
-                const Formula* editing, bool focused)
+                const Formula* editing, const CaretRects* caret)
 {
     if (clip.right <= clip.left || clip.bottom <= clip.top || view.scale <= 0) return;
     static Screen screen;
@@ -152,7 +156,11 @@ void DrawScreen(HDC dc, RECT clip, const FormulaLayout& layout, ViewTransform vi
     } catch (const std::bad_alloc&) {
         DrawCurves(dc, layout, view);
     }
-    if (editing && focused && !editing->Selected()) Insertion(dc, layout, view, *editing);
+    if (caret) {
+        const auto ink = ::GetSysColor(COLOR_WINDOWTEXT);
+        Fill(dc, caret->stem, ink);
+        if (!IsRectEmpty(&caret->underline)) Fill(dc, caret->underline, ink);
+    }
     RestoreDC(dc, saved);
 }
 }

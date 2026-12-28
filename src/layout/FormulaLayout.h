@@ -32,6 +32,7 @@ public:
     Box Size() const { return size_; }
     Box Caret(int pos) const;
     Box InputCaret(const Formula& formula) const;
+    std::optional<Box> InputLine(int pos) const;
     Box Cell(int pos) const;
     int Hit(Point point) const;
     int HitLine(Point point) const;

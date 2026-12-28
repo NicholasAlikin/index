@@ -448,9 +448,17 @@ void Formula::Move(int position, bool extend)
     state_.caret = position;
     if (!extend) {
         state_.anchor = position;
-        if (position && !Token(Text()[position - 1])) state_.input = Data().marks[position - 1];
-        else if (position < Size() && !Token(Text()[position])) state_.input = Data().marks[position];
-        else state_.input = {};
+        const int neighbor = position && !Token(Text()[position - 1]) ? position - 1 : position;
+        if (neighbor == Size() || Token(Text()[neighbor])) state_.input = {};
+        else {
+            const auto& mark = Data().marks[neighbor];
+            // A Greek glyph (e.g. Ctrl+G, L) must never switch the keyboard
+            // into persistent Greek input. Only an explicit style command can.
+            if (mark.style == Style::Greek) {
+                state_.input.size = mark.size;
+                state_.input.hundredths = mark.hundredths;
+            } else state_.input = mark;
+        }
     }
 }
 
@@ -508,7 +516,7 @@ bool Formula::Replace(int first, int last, std::wstring_view value, int caret, c
     target.insert(target.begin() + first, marks.begin(), marks.end());
     state_.data.text = std::move(next);
     state_.anchor = state_.caret = caret;
-    once_ = Style::Math;
+    if (!value.empty()) once_ = Style::Math;
     return true;
 }
 
@@ -615,8 +623,10 @@ void Formula::Erase(bool right)
                 }
                 if (paired) first = partner;
             }
-            Move(end + 1);
-            Move(first, true);
+            // Selecting a template for deletion must not adopt the style
+            // of the character following the template.
+            state_.anchor = end + 1;
+            state_.caret = first;
             return;
         }
         const auto& matrix = Data().marks[start].matrix;
@@ -626,7 +636,7 @@ void Formula::Erase(bool right)
             Replace(start, end+1, L"", start, {});
             return;
         }
-        Step(right, false, false);
+        state_.anchor = state_.caret = b;
         return;
     }
     Replace(a, b, L"", a, {});

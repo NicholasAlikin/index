@@ -19,8 +19,8 @@ namespace IndexWord
         [DispId(2)] object Icon(Office.IRibbonControl control);
         [DispId(3)] void Loaded(Office.IRibbonUI ribbon);
         [DispId(4)] bool CanSwitch(Office.IRibbonControl control);
-        [DispId(5)] bool ForIndex(Office.IRibbonControl control);
-        [DispId(6)] void SwitchKeys(Office.IRibbonControl control, bool pressed);
+        [DispId(5)] string KeysLabel(Office.IRibbonControl control);
+        [DispId(6)] void SwitchKeys(Office.IRibbonControl control);
         [DispId(7)] string KeysTip(Office.IRibbonControl control);
     }
 
@@ -63,23 +63,36 @@ namespace IndexWord
         {
             if (shortcuts == null) return;
             shortcuts.Refresh();
-            try { if (ribbon != null) ribbon.InvalidateControl("shortcutOwner"); }
+            if (ribbon == null) return;
+            try
+            {
+                ribbon.InvalidateControl("keysIndex");
+                ribbon.InvalidateControl("shortcutOwner");
+                ribbon.InvalidateControl("keysMathType");
+            }
             catch (COMException) { }
         }
 
         public bool CanSwitch(Office.IRibbonControl control) { return shortcuts != null && shortcuts.CanSwitch; }
-        public bool ForIndex(Office.IRibbonControl control) { return shortcuts != null && shortcuts.Enabled; }
+        bool ForIndex { get { return shortcuts != null && shortcuts.Enabled; } }
+        public string KeysLabel(Office.IRibbonControl control)
+        {
+            return ForIndex ? "Сочетания клавиш — index" : "Сочетания клавиш — MathType";
+        }
         public string KeysTip(Office.IRibbonControl control)
         {
             return (CanSwitch(control)
-                ? "Включите для index или выключите для MathType. Выбор сохраняется в документе."
+                ? "Выберите index слева или MathType справа. Нажатие на переключатель меняет редактор. Выбор сохраняется в документе."
                 : "Переключение доступно при совместной работе с надстройкой MathType для Word. Без неё клавиши работают в index.") +
                 "\nCtrl+Alt+Q — в строку\nAlt+Q — отдельной строкой\nAlt+Shift+Q — с номером справа.";
         }
 
-        public void SwitchKeys(Office.IRibbonControl control, bool pressed)
+        public void SwitchKeys(Office.IRibbonControl control)
         {
-            try { if (CanSwitch(control)) shortcuts.Set(pressed); }
+            if (!CanSwitch(control)) return;
+            bool index = control.Id == "shortcutOwner" ? !ForIndex : control.Id == "keysIndex";
+            if (index == ForIndex) return;
+            try { shortcuts.Set(index); }
             catch (Exception ex) { Warn(ex); }
             finally { RefreshKeys(); }
         }
@@ -90,7 +103,10 @@ namespace IndexWord
             using (var reader = new StreamReader(stream)) return reader.ReadToEnd();
         }
 
-        public object Icon(Office.IRibbonControl control) { return Icons.Get(control.Id); }
+        public object Icon(Office.IRibbonControl control)
+        {
+            return control.Id == "shortcutOwner" ? Icons.Switch(ForIndex) : Icons.Get(control.Id);
+        }
 
         public void Run(Office.IRibbonControl control) { Execute(control.Id); }
 

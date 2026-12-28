@@ -237,13 +237,18 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
     Bounds bounds{0, 0};
     if (at == end || text[at] < L' ') bounds = {-.78 * em, .21 * em};
     wchar_t previous = 0;
-    double column = x, italicCorrection = 0;
+    double column = x, italicCorrection = 0, advanceEnd = x;
     int previousStart = 0;
     Bounds other{};
     for (;;) {
         stops_[at] = {x, 0, level, field};
         stops_[at].em = at > first && letters_[at - 1].face ? letters_[at - 1].em : em;
-        if (at == end || text[at] == Formula::close || text[at] == Formula::separator || text[at] == L'\n') {
+        const bool lineEnd = at == end || text[at] == Formula::close || text[at] == Formula::separator || text[at] == L'\n';
+        // The script correction is capped. Keep the insertion stop at the
+        // full advance of lambda both before scripts and at the end of a field.
+        if (at > first && text[at-1] == L'λ' && (lineEnd || text[at] == Formula::sub || text[at] == Formula::sup))
+            stops_[at].x = advanceEnd;
+        if (lineEnd) {
             if (at == first) {
                 stops_[at].blank = .45 * em;
                 x += stops_[at].blank;
@@ -355,9 +360,11 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
         }
         // Keep the italic f clear of the following parenthesis or script.
         const bool next = field || (at < end && (text[at] >= L' ' || Formula::Opens(text[at])));
+        const double overhang = std::max(0., inkEnd - positions.back());
         italicCorrection = letter.face->style.italic && at < end && Formula::Opens(text[at]) ?
-            std::clamp(inkEnd - positions.back(), 0., letter.em * .2) : 0.;
-        x += letter.before + (next ? std::max(inkEnd, positions.back()) : positions.back()) + letter.after;
+            std::min(overhang, letter.em * .2) : 0.;
+        advanceEnd = x + letter.before + positions.back() + letter.after;
+        x = advanceEnd + (next ? overhang : 0.);
         runs_.push_back({start, at, letter.face, letter.em, {letter.before, 0}, std::move(glyphs)});
     }
 }
@@ -372,6 +379,16 @@ Box FormulaLayout::InputCaret(const Formula& formula) const
     const int pos = formula.Caret();
     if (formula.Selected()) return Caret(pos);
     return Caret(pos, formula.Data().profile.Points(formula.Current(), stops_[pos].level));
+}
+
+std::optional<Box> FormulaLayout::InputLine(int pos) const
+{
+    const auto& stop = stops_[pos];
+    if (!stop.field && !stop.blank) return {};
+    for (const auto& row : rows_)
+        if (row.first <= pos && pos <= row.last && stops_[row.first].field == stop.field)
+            return row.bounds;
+    return {};
 }
 
 Box FormulaLayout::Caret(int pos, double em) const

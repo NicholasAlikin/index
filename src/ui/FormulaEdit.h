@@ -18,6 +18,7 @@ protected:
     afx_msg LRESULT OnPrintClient(WPARAM dc, LPARAM);
     afx_msg void OnSetFocus(CWnd* oldWindow);
     afx_msg void OnKillFocus(CWnd* newWindow);
+    afx_msg void OnTimer(UINT_PTR id);
     afx_msg void OnKeyDown(UINT key, UINT repeat, UINT flags);
     afx_msg void OnChar(UINT ch, UINT repeat, UINT flags);
     afx_msg void OnLButtonDown(UINT flags, CPoint point);
@@ -28,10 +29,13 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
-    void Paint(CDC& dc);
+    void Paint(CDC& dc, CRect area);
+    void ResetBlink(bool visible);
     void Paste();
     Formula* formula_ = nullptr;  // owned by FormulaDoc
     FormulaLayout layout_;
+    Render::CaretRects caret_{};
+    bool caretVisible_ = false;
     CPoint origin_{0, 0};
     ViewTransform View() const { return {scale_, {double(origin_.x), double(origin_.y)}}; }
     int em_ = 0;

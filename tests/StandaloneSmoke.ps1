@@ -120,6 +120,67 @@ function Test-EditorActions([IntPtr]$edit) {
     Write-Host 'PASS: standalone confirmation, Esc, zoom 25..800%, line, parentheses, script, sum and limits.'
 }
 
+function Test-Caret([IntPtr]$edit) {
+    Set-TestSize $edit '12'
+    $pen = [Math]::Max(1, [int][Math]::Floor([IndexSmoke]::GetDpiForWindow($edit)/96+0.5))
+    [IndexSmoke]::Choose($edit,11,0,0)
+    [IndexSmoke]::Type($edit,'e123')
+    [IndexSmoke]::Key($edit,0x25)
+    $top = [IndexSmoke]::Caret($edit)
+    if ($Capture) { Save-EditorCapture $edit 'caret-numerator.png' }
+    [IndexSmoke]::Key($edit,9)
+    [IndexSmoke]::Type($edit,'sda')
+    $at = [IndexSmoke]::Caret($edit)
+    if ($top[2]-$top[0] -ne $pen -or $at[2]-$at[0] -ne $pen) { throw 'Variable caret width in fraction.' }
+    if ($Capture) { Save-EditorCapture $edit 'caret-denominator.png' }
+
+    # Read both strokes from the same frame at the end of the denominator.
+    Add-Type -AssemblyName System.Drawing
+    $period = [IndexSmoke]::GetCaretBlinkTime()
+    if ($period -gt 0 -and $period -ne [uint32]::MaxValue) {
+        $image = [Drawing.Bitmap]::new(($at[2]+2), ($at[3]+2))
+        $seen = @{}
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            while ($seen.Count -lt 2 -and $watch.ElapsedMilliseconds -lt 3*$period+500) {
+                $graphics = [Drawing.Graphics]::FromImage($image)
+                $dc = $graphics.GetHdc()
+                try {
+                    if (![IndexSmoke]::PrintWindow($edit,$dc,1)) { throw 'Cannot sample caret.' }
+                } finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
+                $vertical = $image.GetPixel($at[0],$at[1]+1).ToArgb()
+                $horizontal = $image.GetPixel($at[0]-4,$at[3]-1).ToArgb()
+                if ($vertical -ne $horizontal) { throw 'Caret strokes blink separately.' }
+                $seen[$vertical] = $true
+                Start-Sleep -Milliseconds 40
+            }
+            if ($seen.Count -ne 2) { throw 'Caret did not blink.' }
+        } finally { $image.Dispose() }
+    }
+
+    [IndexSmoke]::Replace($edit,'')
+    [IndexSmoke]::Choose($edit,11,0,0)
+    [IndexSmoke]::Ctrl($edit,'J')
+    [IndexSmoke]::Type($edit,'32')
+    [IndexSmoke]::Key($edit,9)
+    [IndexSmoke]::Type($edit,'312')
+    [IndexSmoke]::Key($edit,9)
+    if ($Capture) { Save-EditorCapture $edit 'caret-scripts.png' }
+    foreach ($key in 'H','L','J') {
+        [IndexSmoke]::Replace($edit,'')
+        [IndexSmoke]::Ctrl($edit,'G')
+        [IndexSmoke]::Type($edit,'l')
+        $plain = [IndexSmoke]::Caret($edit)
+        [IndexSmoke]::Ctrl($edit,$key)
+        [IndexSmoke]::Key($edit,0x25)
+        $before = [IndexSmoke]::Caret($edit)
+        if ($plain[0] -ne $before[0]) { throw "Shifted caret after lambda with Ctrl+$key." }
+        if ($Capture -and $key -eq 'J') { Save-EditorCapture $edit 'caret-lambda.png' }
+    }
+    [IndexSmoke]::Replace($edit,'')
+    Write-Host "PASS: $pen px caret, blink interval $period ms, lambda followed by Ctrl+H/L/J."
+}
+
 function Test-Backspace([IntPtr]$edit) {
     foreach ($upper in $false,$true) {
         foreach ($empty in $false,$true) {
@@ -311,6 +372,7 @@ foreach ($attempt in 1,2) {
     Write-Host "Launch $attempt opened in $($timer.ElapsedMilliseconds) ms (process creation $created ms), PID $($script:server.Id)"
     try {
         Write-Host "DPI $([IndexSmoke]::GetDpiForWindow($edit)), $editorExe"
+        if ($attempt -eq 1) { Test-Caret $edit }
         Set-TestSize $edit '14'
         if ($attempt -eq 1) { Test-EditorActions $edit; Test-Backspace $edit }
         $sample = "x$([char]0x1D62) + $([char]0x03B2)$([char]0xB2) = 42"

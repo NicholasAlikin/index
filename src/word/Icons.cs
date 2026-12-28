@@ -34,6 +34,19 @@ namespace IndexWord
             catch { DeleteObject(picture.Bitmap); throw; }
         }
 
+        internal static object Switch(bool index)
+        {
+            using (var image = new Bitmap(32, 32, PixelFormat.Format32bppPArgb))
+            using (Graphics g = Graphics.FromImage(image))
+            using (Pen track = Stroke(index ? 0x207AC5 : 0x087D70, 19))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.DrawLine(track, 10, 16, 22, 16);
+                g.FillEllipse(Brushes.White, index ? 3 : 15, 9, 14, 14);
+                return ToPicture(image);
+            }
+        }
+
         internal static object Get(string name)
         {
             bool large = name == "inline" || name == "display" || name == "left" || name == "right";
@@ -98,15 +111,6 @@ namespace IndexWord
         {
             switch (name)
             {
-                case "shortcutOwner":
-                    g.DrawRectangle(blue, 1, 3, 14, 10);
-                    for (int x = 4; x <= 12; x += 2)
-                    {
-                        g.DrawLine(slate, x, 6, x, 6.1f);
-                        g.DrawLine(slate, x, 8, x, 8.1f);
-                    }
-                    g.DrawLine(accent, 5, 10.5f, 11, 10.5f);
-                    break;
                 case "number":
                     Number(g, blue);
                     break;

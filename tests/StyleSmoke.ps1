@@ -23,6 +23,31 @@ $modal = $null
 try {
     Assert-Pane 1004 'Математика'
     Assert-Pane 1005 'Обычный'
+    foreach ($style in 'Математика', 'Текст') {
+        if ($style -eq 'Текст') { [IndexSmoke]::Shortcut($edit, 'E', 13) }
+        foreach ($move in 'immediate', 'click', 'arrow') {
+            [IndexSmoke]::Ctrl($edit, 'G')
+            Assert-Pane 1004 'Греческий'
+            [IndexSmoke]::Type($edit, 'l')
+            Assert-Pane 1004 $style
+            if ($move -eq 'click') {
+                $at = [IndexSmoke]::Caret($edit)
+                [IndexSmoke]::Click($edit, $at[0], ($at[1]+$at[3])/2)
+            }
+            if ($move -eq 'arrow') {
+                [IndexSmoke]::Key($edit,0x25)
+                [IndexSmoke]::Key($edit,0x27)
+            }
+            Assert-Pane 1004 $style
+            [IndexSmoke]::Key($edit,8)
+            Assert-Pane 1004 $style
+            [IndexSmoke]::Type($edit, "a`rb")
+            Assert-Pane 1004 $style
+            if ([IndexSmoke]::Read($edit) -cne "a`nb") { throw "Greek mode stuck after Backspace ($move)." }
+            [IndexSmoke]::Replace($edit, '')
+        }
+    }
+    [IndexSmoke]::Ctrl($edit,[char]0xbb)
     [IndexSmoke]::Shortcut($edit, 'B', 13)
     Assert-Pane 1004 'Вектор'
     [IndexSmoke]::Type($edit, 'A')

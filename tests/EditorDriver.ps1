@@ -95,6 +95,7 @@ public static class IndexSmoke {
     }
     [DllImport("user32")] static extern IntPtr GetWindow(IntPtr hwnd, int command);
     [DllImport("user32")] public static extern uint GetDpiForWindow(IntPtr hwnd);
+    [DllImport("user32")] public static extern uint GetCaretBlinkTime();
     public static IntPtr OpenPalette(IntPtr edit, int group) {
         Button(GetAncestor(edit, 1), 1100 + group);
         IntPtr popup = IntPtr.Zero;

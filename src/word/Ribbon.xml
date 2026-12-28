@@ -33,9 +33,14 @@
                   supertip="Пересчитать номера index и ссылки на них в основном тексте документа." />
         </group>
         <group id="IndexKeys" label="Сочетания клавиш">
-          <toggleButton id="shortcutOwner" label="Клавиши для index" getImage="Icon"
-                        getEnabled="CanSwitch" getPressed="ForIndex" onAction="SwitchKeys"
-                        screentip="Клавиши Q для index и MathType" getSupertip="KeysTip" />
+          <box id="shortcutSwitch" boxStyle="horizontal">
+            <button id="keysIndex" label="index" showImage="false" getEnabled="CanSwitch"
+                    onAction="SwitchKeys" screentip="Передать сочетания index" getSupertip="KeysTip" />
+            <button id="shortcutOwner" getLabel="KeysLabel" showLabel="false" getImage="Icon"
+                    getEnabled="CanSwitch" onAction="SwitchKeys" getScreentip="KeysLabel" getSupertip="KeysTip" />
+            <button id="keysMathType" label="MathType" showImage="false" getEnabled="CanSwitch"
+                    onAction="SwitchKeys" screentip="Передать сочетания MathType" getSupertip="KeysTip" />
+          </box>
         </group>
       </tab>
     </tabs>

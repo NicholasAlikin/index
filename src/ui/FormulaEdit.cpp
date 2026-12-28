@@ -4,6 +4,8 @@
 #include <cmath>
 
 namespace {
+constexpr UINT_PTR blinkTimer = 1;
+
 std::wstring readText()
 {
     const auto data = ::GetClipboardData(CF_UNICODETEXT);
@@ -23,6 +25,7 @@ BEGIN_MESSAGE_MAP(FormulaEdit, CWnd)
     ON_MESSAGE(WM_PRINTCLIENT, &FormulaEdit::OnPrintClient)
     ON_WM_SETFOCUS()
     ON_WM_KILLFOCUS()
+    ON_WM_TIMER()
     ON_WM_KEYDOWN()
     ON_WM_CHAR()
     ON_WM_LBUTTONDOWN()
@@ -55,6 +58,7 @@ void FormulaEdit::Refresh(bool rebuild)
             // A stale set of stops must never be indexed with a new draft.
             layout_ = {};
             em_ = 0;
+            ResetBlink(false);
             if (GetFocus() == this) ::DestroyCaret();
             Invalidate(FALSE);
             return;
@@ -65,7 +69,8 @@ void FormulaEdit::Refresh(bool rebuild)
     GetClientRect(area);
     em_ = std::lround(layout_.Em() * scale_);
     const ViewTransform local{scale_, {}};
-    const CRect cursor(Render::PixelRect(layout_.InputCaret(*formula_), local));
+    caret_ = Render::PixelCaret(layout_, *formula_, local, ::GetDpiForWindow(m_hWnd));
+    const CRect cursor(caret_.stem);
     const auto initial = Render::PixelRect(layout_.Caret(0), local);
     const auto size = Render::PixelRect(layout_.Size(), local);
     const LONG margin = (std::max)(3, em_ / 8);
@@ -81,50 +86,72 @@ void FormulaEdit::Refresh(bool rebuild)
     if (cursor.top <= initial.top) origin_.y = top;
     origin_.y = (std::min)(origin_.y, area.bottom - margin - cursor.bottom);
     origin_.y = (std::max)(origin_.y, margin - cursor.top);
+    ::OffsetRect(&caret_.stem, origin_.x, origin_.y);
+    ::OffsetRect(&caret_.underline, origin_.x, origin_.y);
     if (GetFocus() == this) {
         // The system tracks the caret for IME and accessibility. Paint its
         // visible shape ourselves, including the horizontal field indicator.
         CreateSolidCaret(cursor.Width(), cursor.Height());
         SetCaretPos(cursor.TopLeft() + origin_);
+        ResetBlink(!formula_->Selected());
     }
     Invalidate(FALSE);
     GetParent()->SendMessage(WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(), EN_CHANGE), reinterpret_cast<LPARAM>(m_hWnd));
     GetParent()->Invalidate(FALSE);
 }
 
-void FormulaEdit::Paint(CDC& dc)
+void FormulaEdit::ResetBlink(bool visible)
 {
-    CRect area;
-    GetClientRect(area);
+    KillTimer(blinkTimer);
+    caretVisible_ = visible;
+    if (!visible) return;
+    const auto period = ::GetCaretBlinkTime();
+    if (period && period != INFINITE) SetTimer(blinkTimer, period, nullptr);
+}
+
+void FormulaEdit::OnTimer(UINT_PTR id)
+{
+    if (id != blinkTimer) return CWnd::OnTimer(id);
+    if (!em_ || GetFocus() != this || formula_->Selected()) return;
+    caretVisible_ = !caretVisible_;
+    InvalidateRect(&caret_.stem, FALSE);
+    InvalidateRect(&caret_.underline, FALSE);
+}
+
+void FormulaEdit::Paint(CDC& dc, CRect area)
+{
     dc.FillSolidRect(area, ::GetSysColor(COLOR_WINDOW));
     if (!em_) {
+        GetClientRect(area);
         if (scale_) dc.DrawText(L"Не удалось отобразить формулу. Черновик сохранён в окне.",
                                 area, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         return;
     }
-    Render::DrawScreen(dc.GetSafeHdc(), area, layout_, View(), formula_, GetFocus() == this);
+    Render::DrawScreen(dc.GetSafeHdc(), area, layout_, View(), formula_, caretVisible_ ? &caret_ : nullptr);
 }
 
 void FormulaEdit::OnPaint()
 {
     CPaintDC dc(this);
-    CRect area;
-    GetClientRect(area);
+    const CRect area(dc.m_ps.rcPaint);
+    if (area.IsRectEmpty()) return;
     CDC buffer;
     CBitmap bitmap;
-    if (!buffer.CreateCompatibleDC(&dc) || !bitmap.CreateCompatibleBitmap(&dc, area.Width(), area.Height())) {
-        Paint(dc);
+    if (!buffer.CreateCompatibleDC(&dc) || !bitmap.CreateCompatibleBitmap(&dc, area.right, area.bottom)) {
+        Paint(dc, area);
         return;
     }
     auto* old = buffer.SelectObject(&bitmap);
-    Paint(buffer);
-    dc.BitBlt(0, 0, area.Width(), area.Height(), &buffer, 0, 0, SRCCOPY);
+    Paint(buffer, area);
+    dc.BitBlt(area.left, area.top, area.Width(), area.Height(), &buffer, area.left, area.top, SRCCOPY);
     buffer.SelectObject(old);
 }
 
 LRESULT FormulaEdit::OnPrintClient(WPARAM dc, LPARAM)
 {
-    Paint(*CDC::FromHandle(reinterpret_cast<HDC>(dc)));
+    CRect area;
+    GetClientRect(area);
+    Paint(*CDC::FromHandle(reinterpret_cast<HDC>(dc)), area);
     return 0;
 }
 
@@ -137,6 +164,7 @@ void FormulaEdit::OnSetFocus(CWnd* oldWindow)
 void FormulaEdit::OnKillFocus(CWnd* newWindow)
 {
     high_ = 0;
+    ResetBlink(false);
     GetParent()->SendMessage(WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(), EN_KILLFOCUS), reinterpret_cast<LPARAM>(m_hWnd));
     ::DestroyCaret();
     Invalidate(FALSE);
@@ -249,7 +277,7 @@ void FormulaEdit::OnContextMenu(CWnd*, CPoint point)
     SetFocus();
     if (point == CPoint(-1, -1)) {
         if (!em_) return;
-        point = CRect(Render::PixelRect(layout_.InputCaret(*formula_), View())).BottomRight();
+        point = CRect(caret_.stem).BottomRight();
         ClientToScreen(&point);
     }
     if (auto* menu = GetParentFrame()->GetMenu()->GetSubMenu(1))
