@@ -1,5 +1,11 @@
-param([ValidateSet("Release", "Debug")] [string] $Configuration = "Release", [switch] $EditorOnly)
+param([ValidateSet("Release", "Debug")] [string] $Configuration = "Release", [switch] $EditorOnly,
+      [switch] $PackageOnly)
 $ErrorActionPreference = 'Stop'
+if ($PackageOnly) {
+    if ($EditorOnly -or $Configuration -ne 'Release') { throw '-PackageOnly needs Release with the Word add-in.' }
+    & "$PSScriptRoot\src\word\Package.ps1"
+    return
+}
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = & $vswhere -latest -products '*' -version '[17.0,18.0)' -requires Microsoft.VisualStudio.Component.VC.ATLMFC -property installationPath
 if (!$vs) { throw 'Visual Studio 2022 (or Build Tools) with C++ MFC v143 is required.' }
@@ -19,4 +25,7 @@ if (Test-Path -LiteralPath $cache) {
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & $cmake --build $outDir --config $Configuration --parallel
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-if (!$EditorOnly) { & "$PSScriptRoot\src\word\Build.ps1" -Configuration $Configuration }
+if (!$EditorOnly) {
+    & "$PSScriptRoot\src\word\Build.ps1" -Configuration $Configuration
+    if ($Configuration -eq 'Release') { & "$PSScriptRoot\src\word\Package.ps1" }
+}

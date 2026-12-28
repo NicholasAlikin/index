@@ -39,7 +39,8 @@
 | [FormulaItem.cpp](src/ole/FormulaItem.cpp) | COleServerItem, отдельная активация, размеры и векторные контуры символов для Word |
 | [Addin.cs](src/word/Addin.cs), [Ribbon.xml](src/word/Ribbon.xml), [Icons.cs](src/word/Icons.cs) | Подключение к Word, лента, значки, маршрутизация команд и группа отмены |
 | [Equations.cs](src/word/Equations.cs), [Numbers.cs](src/word/Numbers.cs), [Dialogs.cs](src/word/Dialogs.cs) | Абзацы и OLE, поля нумерации, ссылки, форматы и диалоги |
-| [Build.ps1](src/word/Build.ps1), [WordAddin.ps1](WordAddin.ps1) | Компиляция DLL, регистрация и удаление вкладки в профиле пользователя |
+| [Build.ps1](src/word/Build.ps1), [Package.ps1](src/word/Package.ps1) | Компиляция DLL, сборка отдельной утилиты и упаковка ZIP для второго ПК |
+| [WordSetup.cs](src/word/setup/WordSetup.cs), [WordAddin.ps1](WordAddin.ps1) | Подключение и отключение вкладки в профиле пользователя, графическое окно и запуск из PowerShell |
 | [build.ps1](build.ps1), [CMakeLists.txt](CMakeLists.txt) | MSVC, MFC и CRT статически, C++20. Скрипт находит CMake из VS через vswhere без изменения PATH |
 
 ## Запуск и активация
@@ -52,7 +53,9 @@
 
 ## Вкладка Word
 
-`build.ps1` после CMake запускает компилятор C# из .NET Framework 4.x. Типы Office, Word и Extensibility встраиваются через `/link`, описание ленты хранится в ресурсе DLL. Параметр `-EditorOnly` пропускает сборку надстройки. При закрытом Word `WordAddin.ps1` регистрирует EXE и отдельный класс `Index.WordAddin` с CLSID `{F1BF13B0-A688-45D6-87C1-706FBEF4D22A}` в HKCU. Запись запуска находится в `Software\Microsoft\Office\Word\Addins\Index.WordAddin`. Параметр `-Remove` проверяет путь DLL и удаляет регистрацию вкладки. Шаблон Normal, доверенные каталоги, привязки клавиш и настройки макросов не меняются.
+`build.ps1` после CMake запускает компилятор C# из .NET Framework 4.x. Типы Office, Word и Extensibility встраиваются через `/link`, описание ленты хранится в ресурсе DLL. Параметр `-EditorOnly` пропускает сборку надстройки и пакета. Для полной Release-сборки `src/word/Package.ps1` отдельно компилирует `setup/WordSetup.cs` в `bin/Index.WordSetup.exe` и собирает `bin/index-word-x64.zip` из утилиты, редактора, DLL, [краткой памятки](documentation/INSTALL.txt) и [подробного руководства](documentation/Index.WordSetup.md). Ключ `-PackageOnly` использует имеющиеся Release EXE и DLL без их перезаписи.
+
+`Index.WordSetup.exe` без аргументов показывает окно выбора, с `-Install` или `-Remove` выполняет команду без диалогов. `WordAddin.ps1` вызывает ту же утилиту. Подключение проверяет отсутствие Word в сеансе и при наличии пути в App Paths отклоняет обнаруженный 32-разрядный Word. Утилита проверяет соседнюю DLL, вызывает `index.exe -RegServer` и пишет в HKCU класс `Index.WordAddin` с CLSID `{F1BF13B0-A688-45D6-87C1-706FBEF4D22A}`. Запись запуска находится в `Software\Microsoft\Office\Word\Addins\Index.WordAddin`. Отключение проверяет класс и путь DLL, затем удаляет три ветви надстройки, сохраняя регистрацию формул. Шаблон Normal, доверенные каталоги, привязки клавиш и настройки макросов не меняются.
 
 `IDTExtensibility2` передаёт объект Application, `IRibbonExtensibility` возвращает Ribbon XML. Обработчики работают в потоке Word, берут диапазон выделения из текущего документа и ограничены основным текстом. Для отдельной строки создаётся абзац «index — формула» с центрированной и правой табуляцией, рассчитанной по ширине первой колонки раздела или ячейки таблицы. Внутри него находятся номер и встроенный `Equation.index.1`. При вводе в середине текста сохраняются оба фрагмента. После `AddOLEObject` каретка ставится в конец вставки, `DoVerb(0)` открывает редактор. Команда заканчивает `UndoRecord` сразу после активации.
 
@@ -173,8 +176,11 @@ pwsh -NoProfile -STA -File .\tests\MatrixSmoke.ps1 -Capture
 pwsh -NoProfile -STA -File .\tests\StyleSmoke.ps1 -Capture
 pwsh -NoProfile -STA -File .\tests\LatexSmoke.ps1 -Capture -Word
 pwsh -NoProfile -STA -File .\tests\WordSmoke.ps1
+pwsh -NoProfile -File .\tests\WordSetupSmoke.ps1
 pwsh -NoProfile -STA -File .\tests\WordAddinSmoke.ps1 -Ribbon
 ```
+
+[WordSetupSmoke](tests/WordSetupSmoke.ps1) сверяет состав и содержимое ZIP, вызывает операции подключения, переноса и удаления на отдельной временной ветви HKCU. Рабочие ключи Office не изменяются. Word и редактор не запускаются.
 
 [WordAddinSmoke](tests/WordAddinSmoke.ps1) проверяет все четыре вида вставки, ввод текста между формулами, копирование целого первого абзаца, удаление второго, пересчёт через `Selection.WholeStory()` и `Selection.Fields.Update()`, сохранение и повторное открытие обеих копий OLE. С ключом `-Ribbon` показывает отдельное проверенное окно Word и выбирает команды установленной вкладки через UI Automation. Снимок после копирования сохраняется в `build/word-addin.png`. Без ключа проверка использует скрытый Word и те же обработчики из `build/WordSmoke.dll`. При занятом буфере копирование идёт через `Range.FormattedText`. Параметр `-ReplaceClipboard` разрешает заменить содержимое для `Copy/Paste` только с согласия владельца. [Проверки полей](tests/WordAddinSmoke.cs) охватывают форматы документа и выделения, метки, закладки, ссылки до и после целей, сохранность стороннего поля, уровни 1 и 2 и пользовательский стиль в многоуровневом списке.
 
