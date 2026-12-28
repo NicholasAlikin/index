@@ -56,6 +56,13 @@ int Geometry()
     CHECK(fraction.Stops()[1].baseline + 14*.2 <= rule[0].y - 1.3999);
     CHECK(fraction.Stops()[3].baseline - 14*.8 >= rule[2].y + 1.3999);
     CHECK(fraction.Vertical(1, true) == 3 && fraction.Vertical(3, false) == 1);
+    f.Load(f.Text() + L"\n" + f.Text());
+    const FormulaLayout tallRows(f.Data(), fonts);
+    const auto top = tallRows.SelectedLine(0,5), bottom = tallRows.SelectedLine(6,11);
+    CHECK(top && bottom && Near(bottom->top - top->bottom, 7));
+    f.Load(L"a\nb");
+    const FormulaLayout simple(f.Data(), fonts);
+    CHECK(Near(simple.Stops()[2].baseline - simple.Stops()[0].baseline, 21));
     f.Load(L"\ue118\004\003\n");
     const FormulaLayout blank(f.Data(), fonts);
     for (int i : {1,2,4}) {
@@ -88,7 +95,17 @@ int Geometry()
             const auto& base = layout.Runs().front();
             const double advance = base.glyphs.advances.front();
             CHECK(layout.Stops()[lower].x <= base.origin.x + advance + size / 16);
-            CHECK(layout.Stops()[lower].x <= layout.Stops()[7-lower].x);
+            CHECK(Near(layout.Stops()[lower].x, layout.Stops()[7-lower].x));
+            f.Move(lower);
+            f.Erase(false);
+            auto selected = layout.SelectionBoxes(f);
+            CHECK(selected.size() == 1 && selected.front().top > layout.Stops()[7-lower].baseline);
+            CHECK(selected.front().Width() > 0);
+            f.Move(f.Size());
+            f.Erase(false);
+            const auto pair = layout.SelectionBoxes(f);
+            CHECK(pair.size() == 1 && pair.front().top < layout.Stops()[7-lower].baseline);
+            CHECK(pair.front().bottom >= selected.front().bottom);
         }
     }
 
@@ -155,6 +172,15 @@ int Geometry()
         }
     }
     CHECK(signs == 3);
+    f.Move(1);
+    f.Erase(false);
+    const auto fence = a.SelectionBoxes(f);
+    CHECK(fence.size() == 1 && fence[0].right >= stops[7].x && fence[0].left <= stops[0].x);
+    f.Move(upper);
+    f.Erase(false);
+    const auto sum = a.SelectionBoxes(f);
+    CHECK(sum.size() == 1 && sum[0].top < stops[upper].baseline && sum[0].bottom >= stops[lower].baseline);
+    CHECK(sum[0].left <= stops[op].x && sum[0].right >= stops[op+1].x);
     f.Load(L"𝑥x\u0302\001i\003\002n\003");
     const auto complex = Render::Layout(f.Data());
     CHECK(complex.Stops()[1].continuation && complex.Stops()[3].continuation);

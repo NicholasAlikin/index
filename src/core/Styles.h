@@ -57,7 +57,9 @@ struct Profile {
     static std::optional<Profile> Parse(std::wstring_view eqp);
     std::wstring Eqp() const;
     static std::optional<Profile> Read(const std::wstring& path);
-    bool Write(const std::wstring& path) const;
+    bool Write(const std::wstring& path, bool replace = true) const;
+    static std::wstring PreferencesPath();
+    static bool EnsurePreferences(const std::wstring& directory);
     static std::wstring DefaultPath();
     static Profile ForNew();
 };

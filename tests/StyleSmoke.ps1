@@ -27,13 +27,18 @@ try {
     Assert-Pane 1004 'Вектор'
     [IndexSmoke]::Type($edit, 'A')
     [IndexSmoke]::Shortcut($edit,[char]0xbb,13)
+    Assert-Pane 1007 '250'
+    Assert-Pane 1004 'Вектор'
+    [IndexSmoke]::Shortcut($edit,[char]0xbd,13)
+    Assert-Pane 1007 '200'
+    [IndexSmoke]::Ctrl($edit,[char]0xbb)
     [IndexSmoke]::Type($edit, ' = sin(α) + ')
     [IndexSmoke]::Ctrl($edit, 'U')
     [IndexSmoke]::Type($edit, 'V')
     Assert-Pane 1004 'Математика'
     [IndexSmoke]::Shortcut($edit, 'G', 13)
     [IndexSmoke]::Type($edit, 'bD')
-    [IndexSmoke]::Shortcut($edit,[char]0xbb,13)
+    [IndexSmoke]::Ctrl($edit,[char]0x6b)
     if ([IndexSmoke]::Read($edit) -cne 'A = sin(α) + VβΔ') { throw 'Greek input failed' }
     [IndexSmoke]::Type($edit, ' ≤ 42')
     if ($Capture) { Save-EditorCapture $edit 'styled.png' }

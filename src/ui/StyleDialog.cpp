@@ -5,7 +5,6 @@
 #include <cmath>
 #include <filesystem>
 #include <set>
-#include <shlobj.h>
 
 namespace {
 constexpr auto settingsKey = L"Software\\index";
@@ -305,13 +304,9 @@ private:
         CFileDialog dialog(load, L"eqp", load ? nullptr : L"index.eqp",
             OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (load ? OFN_FILEMUSTEXIST : OFN_OVERWRITEPROMPT),
             L"Профили MathType (*.eqp)|*.eqp|Все файлы (*.*)|*.*||", this);
-        wchar_t programs[MAX_PATH];
-        std::filesystem::path initial;
-        if (load && SUCCEEDED(SHGetFolderPath(nullptr, CSIDL_PROGRAM_FILESX86, nullptr, SHGFP_TYPE_CURRENT, programs))) {
-            initial = std::filesystem::path(programs) / L"MathType" / L"Preferences";
-            std::error_code error;
-            if (std::filesystem::is_directory(initial, error)) dialog.m_ofn.lpstrInitialDir = initial.c_str();
-        }
+        const auto initial = Profile::PreferencesPath();
+        std::error_code error;
+        if (std::filesystem::is_directory(initial, error)) dialog.m_ofn.lpstrInitialDir = initial.c_str();
         if (dialog.DoModal() != IDOK) return;
         const std::wstring path(dialog.GetPathName().GetString());
         if (load) {

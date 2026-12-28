@@ -32,18 +32,12 @@ void Fill(HDC dc, RECT rect, COLORREF color)
 
 void Fields(HDC dc, const FormulaLayout& layout, ViewTransform view, const Formula& f)
 {
-    auto [first, last] = f.Selection();
-    const auto line = layout.SelectedLine(first, last);
-    if (line) Fill(dc, PixelRect(*line, view), RGB(186, 218, 255));
+    for (auto box : layout.SelectionBoxes(f))
+        Fill(dc, PixelRect(box, view), RGB(186, 218, 255));
     for (int i = 0; i <= f.Size(); ++i) {
         const auto& stop = layout.Stops()[i];
-        if (stop.continuation) continue;
-        auto box = layout.Cell(i);
-        if (!line && i >= first && i < last && (stop.blank || !Formula::Token(f.Text()[i]) || f.Text()[i] == L'\n')) {
-            if (f.Text()[i] == L'\n') box.right = box.left + .45 * stop.em;
-            Fill(dc, PixelRect(box, view), RGB(186, 218, 255));
-        }
         if (!stop.blank) continue;
+        auto box = layout.Cell(i);
         const auto r = PixelRect(box, view);
         const auto pen = (std::clamp)(std::lround(stop.em * view.scale / 20), 1L, 2L);
         const auto green = RGB(0, 135, 0);

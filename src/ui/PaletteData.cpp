@@ -45,7 +45,7 @@ std::wstring integrals()
 }
 
 const Group groups[] = {
-    {L"Отношения", L"≤ ≠ ≈", 4, L"≤≥≪≫≺≻⊲⊳∼≈≃≅≠≡≜≙≐∝"},
+    {L"Отношения", L"⩽ ≠ ≈", 4, L"⩽⩾≪≫≺≻⊲⊳∼≈≃≅≠≡≜≙≐∝"},
     // Leave room for MathType's alignment and modifier removal commands.
     {L"Пробелы и многоточия", L"a b ⋱", 3, {0, 0x200b, 0x200a, 0x2009, 0x2004, 0x2003,
                                         L'…', L'⋯', L'⋮', L'⋰', L'⋱', 0x2005}},

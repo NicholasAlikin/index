@@ -25,6 +25,7 @@ constexpr SymbolName symbols[] = {
     {L'±', L"pm"}, {L'∓', L"mp"}, {L'×', L"times"}, {L'÷', L"div"}, {L'⋅', L"cdot"},
     {L'∗', L"ast"}, {L'∘', L"circ"}, {L'⊕', L"oplus"}, {L'⊗', L"otimes"},
     {L'≤', L"leq"}, {L'≥', L"geq"}, {L'≠', L"neq"}, {L'≈', L"approx"}, {L'≡', L"equiv"},
+    {L'⩽', L"leqslant"}, {L'⩾', L"geqslant"},
     {L'≪', L"ll"}, {L'≫', L"gg"}, {L'∼', L"sim"}, {L'≃', L"simeq"}, {L'∝', L"propto"},
     {L'∈', L"in"}, {L'∉', L"notin"}, {L'⊂', L"subset"}, {L'⊆', L"subseteq"},
     {L'∪', L"cup"}, {L'∩', L"cap"}, {L'∅', L"emptyset"}, {L'∀', L"forall"}, {L'∃', L"exists"},

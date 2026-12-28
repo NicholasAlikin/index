@@ -106,6 +106,10 @@ public:
         CString arg(m_lpCmdLine);
         arg.Trim().MakeLower();
         if (!arg.IsEmpty() && arg[0] == L'/') arg.SetAt(0, L'-');
+        if (arg == L"-preferences") {
+            if (!Profile::EnsurePreferences(Profile::PreferencesPath())) status_ = ERROR_WRITE_FAULT;
+            return FALSE;
+        }
         if (arg == L"-regserver" || arg == L"-unregserver") {
             status_ = RegisterFormula(arg == L"-unregserver");
             return FALSE;
@@ -115,6 +119,8 @@ public:
             status_ = ERROR_INVALID_PARAMETER;
             return FALSE;
         }
+        // A read-only installation can still use the embedded profile.
+        if (arg != L"-quit") Profile::EnsurePreferences(Profile::PreferencesPath());
         instance_ = CreateMutex(nullptr, TRUE, instanceName);
         if (!instance_) { status_ = GetLastError(); return FALSE; }
         if (GetLastError() == ERROR_ALREADY_EXISTS) {

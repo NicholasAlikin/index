@@ -159,7 +159,7 @@ namespace IndexWord
                 ComboBox target = form.Choose("Применить", 280, 354, "Только к новым номерам",
                                              "Ко всем номерам index и к новым");
                 if (hasSelection) target.Items.Add("Только к выделенным номерам index");
-                target.SelectedIndex = 0;
+                target.SelectedIndex = 1;
 
                 int knownStyles = tokens.Count;
                 bool syncing = false;

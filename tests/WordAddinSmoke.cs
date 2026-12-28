@@ -33,6 +33,12 @@ namespace IndexWord
 
         public static void Numbers(object application)
         {
+            Check(WordShortcuts.Command(true, false, true) == "inline" &&
+                  WordShortcuts.Command(false, false, true) == "display" &&
+                  WordShortcuts.Command(false, true, true) == "right", "Wrong Q command");
+            Check(WordShortcuts.Command(true, true, true) == null &&
+                  WordShortcuts.Command(false, false, false) == null &&
+                  WordShortcuts.Command(true, false, false) == null, "Unexpected Q shortcut");
             foreach (string invalid in new[] { "", "{n}{n}", "{c}", "{h1}.{c}.{n}", "{h2}.{h3}.{n}",
                 "{z}.{n}", "{n}\\h", "{n}\"", "{style:x\\y}.{n}", "{n}\r", new string('x', 99) + "{n}" })
                 Check(!Fields.Valid(invalid), "Invalid pattern accepted: " + invalid);

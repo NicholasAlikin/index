@@ -139,6 +139,20 @@ namespace IndexWord
             bool interactive = args.Length == 0;
             try
             {
+                if (interactive || (args.Length == 1 && args[0] == "-Install"))
+                {
+                    string editor = Path.Combine(Folder, "index.exe");
+                    if (File.Exists(editor))
+                    {
+                        using (var process = Process.Start(new ProcessStartInfo(editor, "-preferences") { UseShellExecute = false }))
+                        {
+                            process.WaitForExit();
+                            if (process.ExitCode != 0 && interactive)
+                                MessageBox.Show("Не удалось создать профили в папке Preferences рядом с index.exe. " +
+                                    "Встроенные настройки по-прежнему доступны.", Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    }
+                }
                 bool remove;
                 if (interactive)
                 {

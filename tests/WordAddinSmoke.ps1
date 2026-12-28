@@ -64,13 +64,44 @@ function Find-RibbonItem($parent, [string]$name) {
     return $item
 }
 
-function Invoke-RibbonEquation([string]$mode) {
-    $names = @{right='Номер справа'; left='Номер слева'; inline='В строку'; display='Отдельной строкой'}
+function Open-IndexTab {
     $frame = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$doc.ActiveWindow.Hwnd)
     if ($frame.Current.ProcessId -ne $wordId) { throw 'Wrong Word window.' }
     $tab = Find-RibbonItem $frame 'index'
     $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Start-Sleep -Milliseconds 250
+    return $frame
+}
+
+function Test-ShortcutSwitch {
+    $frame = Open-IndexTab
+    $button = Find-RibbonItem $frame 'Клавиши для index'
+    $toggle = $button.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    $mathType = @($word.AddIns | Where-Object { $_.Installed -and $_.Name -like 'MathType Commands*' })
+    if (!$mathType.Count) {
+        if ($button.Current.IsEnabled -or $toggle.Current.ToggleState -ne 'On') { throw 'Expected index only.' }
+        Write-Host 'PASS: Q shortcuts belong to index without the MathType template.'
+        return
+    }
+    if (!$button.Current.IsEnabled -or $toggle.Current.ToggleState -ne 'Off') { throw 'Expected MathType defaults.' }
+    $keys = 1617,1105,1361 # Ctrl+Alt+Q, Alt+Q, Alt+Shift+Q
+    $before = foreach ($key in $keys) { $word.FindKey($key).Command }
+    foreach ($state in 'On','Off') {
+        $toggle.Toggle()
+        Start-Sleep -Milliseconds 350
+        $saved = @($doc.Variables | Where-Object { $_.Name -eq 'IndexEquationShortcuts' -and $_.Value -eq 'index' })
+        if ($toggle.Current.ToggleState -ne $state -or [bool]$saved.Count -ne ($state -eq 'On')) {
+            throw "Wrong shortcut preference after toggle to $state."
+        }
+        $after = foreach ($key in $keys) { $word.FindKey($key).Command }
+        if (($before -join '|') -ne ($after -join '|')) { throw 'Template bindings changed.' }
+    }
+    Write-Host 'PASS: document shortcut preference, switching back and unchanged Word bindings.'
+}
+
+function Invoke-RibbonEquation([string]$mode) {
+    $names = @{right='Номер справа'; left='Номер слева'; inline='В строку'; display='Отдельной строкой'}
+    $frame = Open-IndexTab
     $group = Find-RibbonItem $frame 'Вставка формул'
     $button = Find-RibbonItem $group $names[$mode]
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -167,6 +198,7 @@ try {
         if (!$word.COMAddIns.Item('Index.WordAddin').Connect) { throw 'Index.WordAddin not connected.' }
         $word.Visible = $true
         Start-Sleep -Milliseconds 800
+        Test-ShortcutSwitch
     }
     Invoke-Equation right 'a=b'
     $word.Selection.TypeParagraph()

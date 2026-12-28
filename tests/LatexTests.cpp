@@ -250,6 +250,9 @@ int Errors()
 
 int LatexTests()
 {
+    const auto slanted = Latex::Parse(LR"(a\leqslant b\geqslant c)");
+    CHECK(slanted.data.text == L"a⩽b⩾c" && RoundTrip(slanted.data));
+    CHECK(Latex::Write(slanted.data).text.find(L"\\leqslant") != std::wstring::npos);
     if (Integral() || Expressions() || Fragments() || Matrices() || Errors()) return 1;
     std::cout << "PASS: LaTeX round trips, integral layout and editing, limits, fences, matrices, undo and diagnostics\n";
     return 0;

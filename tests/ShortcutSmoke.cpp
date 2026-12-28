@@ -99,7 +99,11 @@ class ShortcutSmoke final : public CWinApp {
         CHECK(Palette::Hint(0, 0) == L"Меньше или равно (Ctrl+K, запятая)");
         CHECK(Shortcut(L'≈', false) == L"Ctrl+K, ~");
         CHECK(Shortcut(L'∮', false).empty());
-        CHECK(Shortcut(Tpl::accent, false) == L"Ctrl+_");
+        CHECK(Shortcut(Tpl::accent, false) == L"Ctrl+-");
+        Sequence zoom;
+        wchar_t zoomCode{};
+        unsigned zoomCommand{};
+        CHECK(!zoom.Press(ctrl|shift|VK_OEM_MINUS, zoomCode, zoomCommand));
         CHECK(Shortcut(Tpl::accent, true) == L"Ctrl+^, -");
         for (int letter = 'A'; letter <= 'Z'; ++letter) {
             for (int upper : {0, shift}) {
@@ -174,8 +178,8 @@ class ShortcutSmoke final : public CWinApp {
         CHECK(Key(ctrl|'Q', 0x13) && f.Text()[0] == Tpl::root);
         CHECK(Key(ctrl|'A', 0x26) && f.Text()[1] == Formula::sub);
         f.Load(L"");
-        CHECK(Key(ctrl|'K') && Key(VK_OEM_2, 0x34) && f.Text() == L"≥");
-        CHECK(Key(ctrl|shift|'K') && Key(shift|'8') && f.Text() == L"≥∗");
+        CHECK(Key(ctrl|'K') && Key(VK_OEM_2, 0x34) && f.Text() == L"⩾");
+        CHECK(Key(ctrl|shift|'K') && Key(shift|'8') && f.Text() == L"⩾∗");
         CHECK(Key(ctrl|VK_SPACE) && f.Text().back() == 0x2009);
         CHECK(Key(ctrl|'T') && Key(alt|'L') && f.Text()[3] == Tpl::below);
 
@@ -191,7 +195,7 @@ class ShortcutSmoke final : public CWinApp {
             CHECK(Key(ctrl|vk(0x32), 0x32) && Key(vk(0x4), 0x4) && f.CurrentMatrix()->rows == 3);
             CHECK(Key(ctrl|vk(0x32), 0x32) && Key(shift|vk(0x20), 0x20) && f.CurrentMatrix()->cols == 2);
             f.Load(L"");
-            CHECK(Key(ctrl|vk(0x25), 0x25) && Key(vk(0x33), 0x33) && f.Text() == L"≤");
+            CHECK(Key(ctrl|vk(0x25), 0x25) && Key(vk(0x33), 0x33) && f.Text() == L"⩽");
             CHECK(Key(ctrl|vk(0x35), 0x35) && f.Text()[1] == Tpl::slash);
             CHECK(Key(ctrl|vk(0x23), 0x23) && f.Text()[2] == Formula::sup);
             // The same scan code generates 'a' or 'ф'. Greek conversion

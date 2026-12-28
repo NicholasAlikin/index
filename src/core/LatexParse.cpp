@@ -137,7 +137,7 @@ void Parser::Sequence(Field& out, int depth, bool degree, Mode mode)
             if (!brackets) {
                 if (t == L"\\\\" || t == L")" || t == L"]") return;
                 const wchar_t c = t.front() == L'\\' ? Symbol(t.substr(1)) : t.front();
-                if (L"=<>≤≥≠≈≡∼∈∉→"sv.find(c) != source_.npos) return;
+                if (L"=<>≤≥⩽⩾≠≈≡∼∈∉→"sv.find(c) != source_.npos) return;
                 if (out.text.size() != first && L"+-−±∓"sv.find(c) != source_.npos) return;
             }
             if (t == L"(" || t == L"[") ++brackets;

@@ -599,6 +599,26 @@ void Formula::Erase(bool right)
     if (Text()[a] == separator || Opens(Text()[a]) || Text()[a] == close) {
         const int start = Opens(Text()[a]) ? a : FieldStart(a, false, true)-1;
         const int end = FieldEnd(start+1, false, true);
+        if (!right) {
+            // Inside Ctrl+J each script is independent. From outside, use
+            // the same left-to-right pairing of adjacent scripts as layout.
+            int first = start;
+            if (Text()[a] == close && (Text()[start] == sub || Text()[start] == sup)) {
+                int partner = start;
+                bool paired = false;
+                for (int i = start; i > 0 && Text()[i-1] == close;) {
+                    const int prev = FieldStart(i-1, false, true) - 1;
+                    if (Text()[prev] != (Text()[i] == sub ? sup : sub)) break;
+                    if (i == start) partner = prev;
+                    paired = !paired;
+                    i = prev;
+                }
+                if (paired) first = partner;
+            }
+            Move(end + 1);
+            Move(first, true);
+            return;
+        }
         const auto& matrix = Data().marks[start].matrix;
         const int slots = matrix ? matrix->rows * matrix->cols :
             (Tpl::Reserved(Text()[start]) ? Tpl::Fields(Text()[start]) : 1);

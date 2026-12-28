@@ -6,7 +6,7 @@ namespace {
 using namespace Tpl;
 struct NamedCode { wchar_t code; const wchar_t* name; };
 constexpr NamedCode names[] = {
-    {L'≤', L"Меньше или равно"}, {L'≥', L"Больше или равно"},
+    {L'⩽', L"Меньше или равно"}, {L'⩾', L"Больше или равно"},
     {L'≪', L"Много меньше"}, {L'≫', L"Много больше"},
     {L'≺', L"Предшествует"}, {L'≻', L"Следует за"},
     {L'⊲', L"Треугольник влево"}, {L'⊳', L"Треугольник вправо"},

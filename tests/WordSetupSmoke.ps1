@@ -17,6 +17,21 @@ try {
     }
 } finally { $zip.Dispose() }
 
+# Use a private copy without the Word DLL, so installation cannot register it.
+$folder = [IO.Directory]::CreateDirectory("$bin\..\build\Profiles-$([guid]::NewGuid())").FullName
+Copy-Item -LiteralPath "$bin\index.exe","$bin\Index.WordSetup.exe" -Destination $folder
+$attempt = Start-Process "$folder\Index.WordSetup.exe" -ArgumentList '-Install' -WindowStyle Hidden -Wait -PassThru
+if ($attempt.ExitCode -ne 1) { throw 'Expected setup to require the DLL.' }
+foreach ($points in 10,12,14) {
+    $file = "$folder\Preferences\Times+Symbol+Tensor $points.eqp"
+    if (!(Select-String -LiteralPath $file -Pattern "^Full=$points pt$")) { throw "Missing $points pt profile." }
+}
+Add-Content -LiteralPath $file -Value '; user change'
+$hash = (Get-FileHash -LiteralPath $file).Hash
+$again = Start-Process "$folder\index.exe" -ArgumentList '-preferences' -WindowStyle Hidden -Wait -PassThru
+if ($again.ExitCode -or $hash -ne (Get-FileHash -LiteralPath $file).Hash) { throw 'Profile overwritten.' }
+Write-Host 'PASS: setup generates profiles, editor preserves existing files.'
+
 $setup = [Reflection.Assembly]::LoadFrom("$bin\Index.WordSetup.exe").GetType('IndexWord.WordSetup', $true)
 $flags = [Reflection.BindingFlags]'Static,NonPublic'
 $register = $setup.GetMethod('Register', $flags)

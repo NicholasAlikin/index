@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="Loaded">
   <ribbon>
     <tabs>
       <tab id="IndexTab" label="index" insertAfterMso="TabView">
@@ -31,6 +31,11 @@
                   supertip="Выбрать вид номера, заголовок Word, разделитель и префикс приложения." />
           <button id="update" label="Обновить" getImage="Icon" onAction="Run"
                   supertip="Пересчитать номера index и ссылки на них в основном тексте документа." />
+        </group>
+        <group id="IndexKeys" label="Сочетания клавиш">
+          <toggleButton id="shortcutOwner" label="Клавиши для index" getImage="Icon"
+                        getEnabled="CanSwitch" getPressed="ForIndex" onAction="SwitchKeys"
+                        screentip="Клавиши Q для index и MathType" getSupertip="KeysTip" />
         </group>
       </tab>
     </tabs>

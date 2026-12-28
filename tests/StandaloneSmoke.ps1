@@ -120,6 +120,53 @@ function Test-EditorActions([IntPtr]$edit) {
     Write-Host 'PASS: standalone confirmation, Esc, zoom 25..800%, line, parentheses, script, sum and limits.'
 }
 
+function Test-Backspace([IntPtr]$edit) {
+    foreach ($upper in $false,$true) {
+        foreach ($empty in $false,$true) {
+            [IndexSmoke]::Replace($edit,'x')
+            [IndexSmoke]::Ctrl($edit,'J')
+            if ($upper -or !$empty) { [IndexSmoke]::Type($edit,'i') }
+            [IndexSmoke]::Key($edit,9)
+            if (!$upper -or !$empty) { [IndexSmoke]::Type($edit,'n') }
+            if (!$upper) { [IndexSmoke]::Key($edit,0x28) }
+            [IndexSmoke]::Key($edit,0x24)
+            $before = [IndexSmoke]::Read($edit)
+            [IndexSmoke]::Key($edit,8)
+            if ([IndexSmoke]::Read($edit) -cne $before) { throw 'First Backspace changed Ctrl+J.' }
+            if ($Capture -and !$empty) { Save-EditorCapture $edit "backspace-upper-$upper.png" }
+            [IndexSmoke]::Key($edit,8)
+            $expected = if ($upper) { 'x_{i}' } else { 'x^{n}' }
+            if ([IndexSmoke]::Read($edit) -cne $expected) { throw "Expected $expected after two Backspaces." }
+        }
+    }
+    [IndexSmoke]::Replace($edit,'a')
+    [IndexSmoke]::Choose($edit,0,0,0)
+    [IndexSmoke]::Ctrl($edit,'G')
+    [IndexSmoke]::Type($edit,'l')
+    [IndexSmoke]::Ctrl($edit,'J')
+    [IndexSmoke]::Type($edit,'0')
+    [IndexSmoke]::Key($edit,9)
+    [IndexSmoke]::Type($edit,'2')
+    [IndexSmoke]::Key($edit,9)
+    [IndexSmoke]::Choose($edit,0,1,0)
+    [IndexSmoke]::Choose($edit,10,0,0)
+    [IndexSmoke]::Type($edit,'x+1')
+    [IndexSmoke]::Key($edit,9)
+    [IndexSmoke]::Key($edit,8)
+    if ($Capture) { Save-EditorCapture $edit 'backspace-fence.png' }
+    if ([IndexSmoke]::Read($edit) -cne 'a⩽λ_{0}^{2}⩾(x+1)') { throw 'Unexpected relation or fence.' }
+    [IndexSmoke]::Key($edit,8)
+    if ([IndexSmoke]::Read($edit) -cne 'a⩽λ_{0}^{2}⩾') { throw 'Backspace after a fence.' }
+    [IndexSmoke]::Choose($edit,13,2,0)
+    [IndexSmoke]::Type($edit,'x')
+    [IndexSmoke]::Key($edit,9)
+    [IndexSmoke]::Key($edit,8)
+    if ($Capture) { Save-EditorCapture $edit 'backspace-sum.png' }
+    [IndexSmoke]::Key($edit,8)
+    if ([IndexSmoke]::Read($edit) -cne 'a⩽λ_{0}^{2}⩾') { throw 'Backspace from an empty limit.' }
+    Write-Host 'PASS: Backspace in both Ctrl+J fields, after parentheses and inside a sum.'
+}
+
 function Test-FencePositions([IntPtr]$edit) {
     [IndexSmoke]::Type($edit,' f(z)')
     if ([IndexSmoke]::Read($edit) -cne ([IndexSmoke]::WithFences + ' f(z)')) { throw 'Missing comparison text.' }
@@ -179,7 +226,7 @@ function Save-MatrixExamples([IntPtr]$edit, $points) {
     [IndexSmoke]::Shortcut($edit,'E',13)
     [IndexSmoke]::Type($edit,'a=b')
     Save-MatrixSample $edit "styles-ab-$points" "a=b`na=b"
-    [IndexSmoke]::Shortcut($edit,[char]0xbb,13)
+    [IndexSmoke]::Ctrl($edit,[char]0xbb)
     [IndexSmoke]::Type($edit,'f(z) sin(α) A')
     [IndexSmoke]::Ctrl($edit,'J')
     [IndexSmoke]::Type($edit,'мин')
@@ -265,7 +312,7 @@ foreach ($attempt in 1,2) {
     try {
         Write-Host "DPI $([IndexSmoke]::GetDpiForWindow($edit)), $editorExe"
         Set-TestSize $edit '14'
-        if ($attempt -eq 1) { Test-EditorActions $edit }
+        if ($attempt -eq 1) { Test-EditorActions $edit; Test-Backspace $edit }
         $sample = "x$([char]0x1D62) + $([char]0x03B2)$([char]0xB2) = 42"
         [IndexSmoke]::Replace($edit, $sample)
         if ([IndexSmoke]::Read($edit) -cne $sample) { throw 'Unexpected text.' }

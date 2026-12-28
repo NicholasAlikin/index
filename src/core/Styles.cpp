@@ -268,7 +268,7 @@ std::optional<Profile> Profile::Read(const std::wstring& path)
     return Parse(wide.empty() ? decode(data, CP_ACP) : wide);
 }
 
-bool Profile::Write(const std::wstring& path) const
+bool Profile::Write(const std::wstring& path, bool replace) const
 {
     if (path.empty()) return false;
     const auto wide = Eqp();
@@ -281,9 +281,37 @@ bool Profile::Write(const std::wstring& path) const
     const bool success = WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr)
         && written == bytes.size();
     CloseHandle(file);
-    if (success && MoveFileEx(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    const DWORD flags = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
+    if (success && MoveFileEx(temp.c_str(), path.c_str(), flags)) return true;
     DeleteFile(temp.c_str());
     return false;
+}
+
+std::wstring Profile::PreferencesPath()
+{
+    wchar_t exe[MAX_PATH];
+    const auto length = GetModuleFileName(nullptr, exe, MAX_PATH);
+    if (!length || length >= MAX_PATH) return {};
+    return (std::filesystem::path(exe).parent_path() / L"Preferences").wstring();
+}
+
+bool Profile::EnsurePreferences(const std::wstring& directory)
+{
+    namespace fs = std::filesystem;
+    if (directory.empty()) return false;
+    std::error_code error;
+    fs::create_directories(directory, error);
+    if (error) return false;
+    bool complete = true;
+    for (int size : {10, 12, 14}) {
+        const auto file = fs::path(directory) / (L"Times+Symbol+Tensor " + std::to_wstring(size) + L".eqp");
+        if (fs::is_regular_file(file, error)) continue;
+        auto profile = Factory();
+        profile.sizes[0] = {double(size)};
+        // A concurrent first launch or user edit must never be overwritten.
+        if (!profile.Write(file.wstring(), false) && !fs::is_regular_file(file, error)) complete = false;
+    }
+    return complete;
 }
 
 std::wstring Profile::DefaultPath()

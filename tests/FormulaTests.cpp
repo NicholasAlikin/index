@@ -116,6 +116,8 @@ static int MatrixTests()
     CHECK(!f.EditMatrix(Above) && !f.EditMatrix(Right) && !f.Wrap(Tpl::root));
     CHECK(FormulaData::ReadContents(f.Data().Contents()) == f.Data());
     f.Erase(false);
+    CHECK(f.Selected() && f.Fragment() == f.Data());
+    f.Erase(false);
     CHECK(f.Text().empty());
     std::cout << "PASS: matrix edits, nested fields, limits, metadata and undo\n";
     return 0;
@@ -168,8 +170,11 @@ int wmain(int argc, wchar_t** argv)
         CHECK(sample.Wrap(code) == (slots != 0));
         if (!slots) continue;
         sample.Erase(false);
+        CHECK(sample.Selected() && sample.Fragment() == sample.Data());
+        sample.Erase(false);
         CHECK(sample.Text().empty());
         sample.Undo();
+        sample.Move(1);
         for (int i = 0; i < slots; ++i) {
             CHECK(sample.Depth() == int(Tpl::Small(code, i)));
             CHECK(sample.Insert(L"x"));
@@ -177,6 +182,18 @@ int wmain(int argc, wchar_t** argv)
         }
         CHECK(sample.Caret() == sample.Size());
         CHECK(FormulaData::ReadContents(sample.Data().Contents()) == sample.Data());
+        const auto filled = sample.Data();
+        for (int p = 1; p <= sample.Size(); ++p) {
+            if (p != 1 && p != sample.Size() && sample.Text()[p-1] != Formula::separator) continue;
+            sample.Move(p);
+            sample.Erase(false);
+            CHECK(sample.Data() == filled && sample.Fragment() == filled);
+            sample.Erase(false);
+            CHECK(sample.Text().empty());
+            sample.Undo();
+            CHECK(sample.Data() == filled && sample.Selected());
+        }
+        sample.Move(sample.Size());
         for (int i = 0; i < slots; ++i) sample.Tab(true);
         CHECK(sample.Caret() == 2);
     }
@@ -290,9 +307,12 @@ int wmain(int argc, wchar_t** argv)
     f.Load(L"x");
     CHECK(f.Script(Formula::sup));
     f.Erase(false);
+    CHECK(text() == L"x^{}" && Formula::Linear(f.Fragment()) == L"^{}");
+    f.Erase(false);
     CHECK(text() == L"x");
     f.Undo();
-    CHECK(text() == L"x^{}" && f.Caret() == 2);
+    CHECK(text() == L"x^{}" && f.Selected());
+    f.Move(2);
     f.Erase(true);
     CHECK(text() == L"x");
     CHECK(f.Insert(L"𝑥"));
@@ -309,6 +329,37 @@ int wmain(int argc, wchar_t** argv)
     CHECK(!f.Insert(std::wstring(1, 0xd800)));
     CHECK(f.Insert(std::wstring(Formula::maxLength - 1, L'a')));
     CHECK(!f.Insert(L"b"));
+    for (bool upper : {false, true}) for (bool empty : {false, true}) {
+        f.Load(L"x");
+        CHECK(f.Script(Formula::sub, true));
+        if (upper || !empty) CHECK(f.Insert(L"i"));
+        f.Tab(false);
+        if (!upper || !empty) CHECK(f.Insert(L"n"));
+        if (!upper) f.Tab(true);
+        f.Move(f.FieldStart());
+        const auto original = f.Data();
+        f.Erase(false);
+        CHECK(f.Data() == original && f.Selected());
+        CHECK(Formula::Linear(f.Fragment()) == (upper ? (empty ? L"^{}" : L"^{n}") : (empty ? L"_{}" : L"_{i}")));
+        f.Erase(false);
+        CHECK(text() == (upper ? L"x_{i}" : L"x^{n}"));
+        f.Undo();
+        CHECK(f.Data() == original);
+        f.Move(f.Size());
+        f.Erase(false);
+        CHECK(f.Fragment().text == f.Text().substr(1));
+        f.Erase(false);
+        CHECK(text() == L"x");
+    }
+    f.Load(L"a\ue100x\ue118b\004cd\003\003z");
+    f.Move(8);
+    f.Erase(false);
+    CHECK(!f.Selected() && text() == L"a(xfrac{b}{c})z");
+    f.Move(6);
+    f.Erase(false);
+    CHECK(Formula::Linear(f.Fragment()) == L"frac{b}{c}");
+    f.Erase(false);
+    CHECK(text() == L"a(x)z");
     f.Load(L"abc");
     f.Move(1);
     CHECK(f.Insert(L"\n\n") && text() == L"a\n\nbc");

@@ -17,6 +17,11 @@ namespace IndexWord
     {
         [DispId(1)] void Run(Office.IRibbonControl control);
         [DispId(2)] object Icon(Office.IRibbonControl control);
+        [DispId(3)] void Loaded(Office.IRibbonUI ribbon);
+        [DispId(4)] bool CanSwitch(Office.IRibbonControl control);
+        [DispId(5)] bool ForIndex(Office.IRibbonControl control);
+        [DispId(6)] void SwitchKeys(Office.IRibbonControl control, bool pressed);
+        [DispId(7)] string KeysTip(Office.IRibbonControl control);
     }
 
     [ComVisible(true), Guid("F1BF13B0-A688-45D6-87C1-706FBEF4D22A")]
@@ -25,16 +30,59 @@ namespace IndexWord
     public sealed class Addin : IDTExtensibility2, Office.IRibbonExtensibility, IRibbonCommands
     {
         Word.Application app;
+        Office.IRibbonUI ribbon;
+        WordShortcuts shortcuts;
 
         public void OnConnection(object application, ext_ConnectMode mode, object addin, ref Array custom)
         {
             app = (Word.Application)application;
+            shortcuts = new WordShortcuts(app, Execute);
+            app.WindowActivate += Activated;
         }
 
-        public void OnDisconnection(ext_DisconnectMode mode, ref Array custom) { app = null; }
-        public void OnStartupComplete(ref Array custom) { }
-        public void OnAddInsUpdate(ref Array custom) { }
-        public void OnBeginShutdown(ref Array custom) { }
+        void Disconnect()
+        {
+            if (shortcuts == null) return;
+            shortcuts.Dispose();
+            shortcuts = null;
+            ribbon = null;
+            try { app.WindowActivate -= Activated; }
+            catch (COMException) { }
+            app = null;
+        }
+
+        public void OnDisconnection(ext_DisconnectMode mode, ref Array custom) { Disconnect(); }
+        public void OnStartupComplete(ref Array custom) { RefreshKeys(); }
+        public void OnAddInsUpdate(ref Array custom) { RefreshKeys(); }
+        public void OnBeginShutdown(ref Array custom) { Disconnect(); }
+
+        public void Loaded(Office.IRibbonUI ui) { ribbon = ui; RefreshKeys(); }
+        void Activated(Word.Document doc, Word.Window window) { RefreshKeys(); }
+
+        void RefreshKeys()
+        {
+            if (shortcuts == null) return;
+            shortcuts.Refresh();
+            try { if (ribbon != null) ribbon.InvalidateControl("shortcutOwner"); }
+            catch (COMException) { }
+        }
+
+        public bool CanSwitch(Office.IRibbonControl control) { return shortcuts != null && shortcuts.CanSwitch; }
+        public bool ForIndex(Office.IRibbonControl control) { return shortcuts != null && shortcuts.Enabled; }
+        public string KeysTip(Office.IRibbonControl control)
+        {
+            return (CanSwitch(control)
+                ? "Включите для index или выключите для MathType. Выбор сохраняется в документе."
+                : "Переключение доступно при совместной работе с надстройкой MathType для Word. Без неё клавиши работают в index.") +
+                "\nCtrl+Alt+Q — в строку\nAlt+Q — отдельной строкой\nAlt+Shift+Q — с номером справа.";
+        }
+
+        public void SwitchKeys(Office.IRibbonControl control, bool pressed)
+        {
+            try { if (CanSwitch(control)) shortcuts.Set(pressed); }
+            catch (Exception ex) { Warn(ex); }
+            finally { RefreshKeys(); }
+        }
 
         public string GetCustomUI(string ribbonID)
         {
@@ -44,13 +92,17 @@ namespace IndexWord
 
         public object Icon(Office.IRibbonControl control) { return Icons.Get(control.Id); }
 
-        public void Run(Office.IRibbonControl control)
+        public void Run(Office.IRibbonControl control) { Execute(control.Id); }
+
+        void Execute(string id)
         {
-            try { Commands.Execute(app, control.Id); }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "index — формулы в Word", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
+            try { Commands.Execute(app, id); }
+            catch (Exception ex) { Warn(ex); }
+        }
+
+        static void Warn(Exception ex)
+        {
+            MessageBox.Show(ex.Message, "index — формулы в Word", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 

@@ -98,6 +98,15 @@ namespace IndexWord
         {
             switch (name)
             {
+                case "shortcutOwner":
+                    g.DrawRectangle(blue, 1, 3, 14, 10);
+                    for (int x = 4; x <= 12; x += 2)
+                    {
+                        g.DrawLine(slate, x, 6, x, 6.1f);
+                        g.DrawLine(slate, x, 8, x, 8.1f);
+                    }
+                    g.DrawLine(accent, 5, 10.5f, 11, 10.5f);
+                    break;
                 case "number":
                     Number(g, blue);
                     break;

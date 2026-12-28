@@ -36,6 +36,7 @@ public:
     int Hit(Point point) const;
     int HitLine(Point point) const;
     std::optional<Box> SelectedLine(int first, int last) const;
+    std::vector<Box> SelectionBoxes(const Formula& formula) const;
     int Vertical(int pos, bool down) const;
     bool IsColumnJoin(int pos) const { return stops_[pos].join; }
     const auto& Stops() const { return stops_; }
@@ -69,6 +70,7 @@ private:
     Face math_;
     std::vector<Stop> stops_;
     std::vector<Row> rows_;
+    std::vector<Row> objects_;
     std::vector<MatrixCell> matrixCells_;
     std::vector<Run> runs_;
     std::vector<Shape> shapes_;

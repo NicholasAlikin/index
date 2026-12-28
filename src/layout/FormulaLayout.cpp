@@ -3,7 +3,7 @@
 #include <cmath>
 
 namespace {
-constexpr std::wstring_view relations = L"=<>≤≥≠≈≡≅∼∝≪≫≺≻⊲⊳≃≊≜≙≐≲≳≮≯≰≱≢≉≇⊈⊉∋∌⊊⊋↦↕↑↓⇕⇑⇓↗↘↖↙⇄⇌⇋⇀↽⇁↼⟷⟵⟶⟺⟹⟸∈∉⊂⊃⊆⊇⊄⊥∥→←↔⇒⇐⇔"
+constexpr std::wstring_view relations = L"=<>≤≥⩽⩾≠≈≡≅∼∝≪≫≺≻⊲⊳≃≊≜≙≐≲≳≮≯≰≱≢≉≇⊈⊉∋∌⊊⊋↦↕↑↓⇕⇑⇓↗↘↖↙⇄⇌⇋⇀↽⇁↼⟷⟵⟶⟺⟹⟸∈∉⊂⊃⊆⊇⊄⊥∥→←↔⇒⇐⇔"
                                         L"⋮⋰⋱∤∣⤢⤡↪↩↣↢↠↞↝↭⇆⊢⊣⊨⊩⊅⥂⥄\uf084\uf085";
 constexpr std::wstring_view binary = L"+-−±∓×÷*∗⋅·∙•∧∨∩∪⊕⊗⊖⊘⊙⊎⊓⊔∘∖∔∸⊞⊟⊠⊡⊻⊼⊽†△○‡";
 constexpr std::wstring_view large = L"⋃⋂∑∏∐∫";
@@ -68,6 +68,8 @@ FormulaLayout::FormulaLayout(const FormulaData& data, FontSource& fonts)
         auto& letter = letters_[i];
         letter.em = profile.Points(mark, levels[i]);
         char32_t scalar = mark.style == Style::Greek ? GreekLetter(text[i]) : text[i];
+        if (mark.style == Style::Math && (scalar == U'≤' || scalar == U'≥'))
+            scalar = scalar == U'≤' ? U'⩽' : U'⩾';
         const bool pair = scalar >= 0xd800 && scalar <= 0xdbff;
         if (pair) scalar = 0x10000 + (scalar - 0xd800) * 1024 + text[i+1] - 0xdc00;
         letter.face = fonts.Resolve(font, scalar);
@@ -153,6 +155,10 @@ void FormulaLayout::Finish(Bounds bounds)
         row.bounds.top += start.baseline;
         row.bounds.bottom += start.baseline;
     }
+    for (auto& object : objects_) {
+        const auto& start = stops_[object.first];
+        object.bounds = object.bounds.Moved({start.x, start.baseline});
+    }
     for (auto& r : runs_) {
         r.origin.x += dx;
         r.origin.y += baseline_;
@@ -173,13 +179,16 @@ FormulaLayout::Bounds FormulaLayout::Measure(FontSource& fonts, const FormulaDat
     const int field = at;
     const double left = x;
     const double step = levels_[level] * data.profile.lineSpacing / 100;
+    // At 150% MathType leaves about half an em between tall rows even
+    // when the distance between their baselines already exceeds the step.
+    const double clearance = std::max(0., step - levels_[level]);
     Bounds bounds{}, previous{};
     double baseline = 0;
     for (;;) {
         const int first = at;
         double right = left;
         const auto box = MeasureLine(fonts, data, level, field, at, right);
-        if (first != field) baseline += (std::max)(step, previous.bottom - box.top);
+        if (first != field) baseline += (std::max)(step, previous.bottom - box.top + clearance);
         Shift(first, at + 1, baseline);
         const Bounds row{baseline + box.top, baseline + box.bottom};
         if (first == field) bounds.top = row.top;
@@ -248,8 +257,10 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
                 x += em * profile.operatorSpacing / 600;
                 stops_[at].x = x;
             }
+            const int start = at;
             const auto box = text[at] == Tpl::matrix ? MeasureMatrix(fonts, data, level, at, x)
                                                      : MeasureTemplate(fonts, data, level, at, x);
+            objects_.push_back({start, at, {0, box.top, x - stops_[start].x, box.bottom}});
             bounds.top = (std::min)(bounds.top, box.top);
             bounds.bottom = (std::max)(bounds.bottom, box.bottom);
             previous = 0;
@@ -264,7 +275,14 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
             // The slanted top needs room beside a superscript. A subscript
             // starts at the advance, even when it is entered second.
             const bool upper = kind == Formula::sup;
-            double right = column + gap - (upper ? 0 : italicCorrection);
+            // The rightmost part of italic lambda is at the foot, away
+            // from the superscript. Use the same column for both scripts.
+            if (!paired && at - 1 > first && text[at-2] == L'λ') {
+                column -= italicCorrection;
+                italicCorrection = 0;
+            }
+            const double left = column + gap - (upper ? 0 : italicCorrection);
+            double right = left;
             const int child = at;
             const auto box = Measure(fonts, data, level + 1, at, right);
             double dy = ScriptOffset(profile, em, upper, box);
@@ -280,6 +298,8 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
             ++at; // closing token
             Shift(child, at, dy);
             other = {box.top + dy, box.bottom + dy};
+            const double origin = stops_[child - 1].x;
+            objects_.push_back({child - 1, at, {left - origin, other.top, right - origin, other.bottom}});
             bounds.top = (std::min)(bounds.top, other.top);
             bounds.bottom = (std::max)(bounds.bottom, other.bottom);
             x = (std::max)(x, right + gap);
@@ -393,6 +413,36 @@ std::optional<Box> FormulaLayout::SelectedLine(int first, int last) const
             if (row.first == first && row.last == last && row.bounds.Height() > 0) return row.bounds;
     }
     return {};
+}
+
+std::vector<Box> FormulaLayout::SelectionBoxes(const Formula& formula) const
+{
+    const auto [first, last] = formula.Selection();
+    if (first == last) return {};
+    if (auto line = SelectedLine(first, last)) return {*line};
+
+    // Selection() balances delimiters. Draw only the outermost objects
+    // in the range, leaving unselected siblings in the same column clear.
+    std::vector<Box> boxes;
+    const int field = stops_[first].field;
+    for (const auto& object : objects_) {
+        const auto& start = stops_[object.first];
+        if (object.first < first || object.last > last || start.field != field) continue;
+        const auto& box = object.bounds;
+        if (start.join && object.first > first && !boxes.empty()) {
+            auto& pair = boxes.back();
+            pair = {std::min(pair.left, box.left), std::min(pair.top, box.top),
+                    std::max(pair.right, box.right), std::max(pair.bottom, box.bottom)};
+        } else boxes.push_back(box);
+    }
+    for (int i = first; i < last; ++i) {
+        const auto& s = stops_[i];
+        if (s.field != field || s.continuation || Formula::Opens(formula.Text()[i])) continue;
+        auto box = Cell(i);
+        if (formula.Text()[i] == L'\n') box.right = box.left + .45 * s.em;
+        boxes.push_back(box);
+    }
+    return boxes;
 }
 
 int FormulaLayout::Hit(Point point) const
