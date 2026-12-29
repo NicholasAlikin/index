@@ -77,7 +77,7 @@ namespace IndexWord
         internal static void Assign(Word.Field field, string tag)
         {
             Word.Document doc = field.Result.Document;
-            if (!Enabled(doc) || !Numbers.IsNumber(field) || !Valid(tag))
+            if (!Numbers.IsNumber(field) || !Valid(tag))
                 throw new InvalidOperationException("Проверьте номер формулы и тег.");
             var tags = Read(doc);
             string id = Numbers.Identity(field, false);

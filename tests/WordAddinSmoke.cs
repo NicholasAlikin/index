@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Windows.Forms;
 using Word = Microsoft.Office.Interop.Word;
 using Fields = IndexWord.Numbers;
 
@@ -95,7 +96,31 @@ namespace IndexWord
             Check(quote.Result.Text == "Пример SEQ IndexEquation", "Changed a foreign QUOTE");
             Check(forward.Result.Text == "(2)", "REF before target: " + forward.Result.Text);
             doc.Content.Delete();
+            ManyFields(doc);
+            doc.Content.Delete();
             Headings(app);
+        }
+
+        static void ManyFields(Word.Document doc)
+        {
+            Fields.Format(End(doc), "({c}.{s}.{n})", 0);
+            for (int i = 0; i < 12; ++i)
+            {
+                Fields.Insert(End(doc));
+                End(doc).InsertParagraphAfter();
+            }
+            var numbers = Fields.List(doc);
+            Fields.Reference(doc.Range(0, 0), numbers.Last());
+            Word.Field link = doc.Fields[1];
+            numbers[0].Locked = true;
+            Fields.Format(End(doc), "[{s}-{n}]", 1);
+            Check(numbers[0].Result.Text == "(1.1.1)", "Replaced a locked number");
+            Check(link.Result.Text == "[1-12]", "Forward REF after bulk format");
+            numbers[0].Locked = false;
+            numbers[1].Result.Paragraphs.First.Range.Delete();
+            Fields.Update(doc);
+            Check(link.Result.Text == "[1-11]", "Forward REF after bulk update");
+            Check(doc.Fields.Update() == 0 && link.Result.Text == "[1-11]", "F9 after bulk format");
         }
 
         static void Headings(Word.Application app)
@@ -224,6 +249,31 @@ namespace IndexWord
             Check(String.Join(" ", names) == "eq:кинетика eq:баланс eq:длина eq:ширина", "Unexpected tags " + String.Join(" ", names));
             var links = doc.Fields.Cast<Word.Field>().Where(f => f.Type == Word.WdFieldType.wdFieldRef);
             Check(String.Join(" ", links.Select(f => f.Result.Text)) == "[1] [2]", "REF after reformat");
+            using (var picker = new ReferencePicker((Word.Application)application, null))
+            {
+                var list = picker.Controls.OfType<ListView>().Single();
+                var handle = list.Handle;
+                picker.LoadRows(null);
+                var click = typeof(ListView).GetMethod("OnColumnClick",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Action<int> sort = column => click.Invoke(list, new object[] { new ColumnClickEventArgs(column) });
+                Check(list.Items[0].Text == "eq:кинетика", "Initial number order");
+                var first = list.Items[0];
+                var second = list.Items[1];
+                first.SubItems[1].Text = "(1.10)";
+                second.SubItems[1].Text = "(1.2)";
+                first.SubItems[2].Text = "10";
+                second.SubItems[2].Text = "2";
+                foreach (var column in new[] { 1, 0, 2 })
+                {
+                    sort(column);
+                    Check((first.Index < second.Index) == (column == 1), "Wrong order for column " + column);
+                    sort(column);
+                    Check((first.Index > second.Index) == (column == 1), "Wrong reverse order for column " + column);
+                    Check(first.Selected, "Lost selection on sort");
+                }
+            }
+            Console.WriteLine("PASS: picker column sorting and selection.");
             Console.WriteLine("PASS: tags at insertion, left/right, F9, links after reformat.");
         }
 

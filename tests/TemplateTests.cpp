@@ -112,6 +112,30 @@ int AllTemplates()
 int FencesAndOperators()
 {
     const auto frac = Wrap(fraction, L"x", L"y");
+    Formula selection;
+    const auto nested = Wrap(fence, Wrap(halfFence, frac));
+    selection.Load(nested + Wrap(fence, L"z"));
+    selection.AlignFences();
+    CHECK(!selection.CanUndo() && selection.SelectedFences().empty());
+    selection.Move(3);
+    selection.Move(4, true);
+    CHECK(selection.SelectedFences() == std::vector<int>{1});
+    selection.AlignFences();
+    CHECK(selection.Data().marks[1].fenceAlign == FenceAlign::Fit);
+    CHECK(selection.Data().marks[0].fenceAlign == FenceAlign::Symmetric);
+    selection.Move(0);
+    selection.Move(int(nested.size()), true);
+    CHECK(selection.SelectedFences().size() == 2);
+    selection.AlignFences(FenceAlign::Center);
+    CHECK(selection.Data().marks[0].fenceAlign == FenceAlign::Center && selection.Data().marks[1].fenceAlign == FenceAlign::Center);
+    CHECK(selection.Data().marks[nested.size()].fenceAlign == FenceAlign::Symmetric);
+    CHECK(FormulaData::ReadContents(selection.Data().Contents()) == selection.Data());
+    selection.Undo();
+    CHECK(selection.Data().marks[0].fenceAlign == FenceAlign::Symmetric && selection.Data().marks[1].fenceAlign == FenceAlign::Fit);
+    selection.Move(selection.Size(), true);
+    selection.AlignFences();
+    CHECK(selection.Data().marks[0].fenceAlign == FenceAlign::Fit && selection.Data().marks[1].fenceAlign == FenceAlign::Center);
+    CHECK(selection.Data().marks[nested.size()].fenceAlign == FenceAlign::Fit);
     for (const auto& body : {std::wstring(L"123"), frac}) {
         const auto bars = Layout(Wrap(fence + 4, body));
         CHECK(FenceSigns(bars).size() == 2);
@@ -127,7 +151,7 @@ int FencesAndOperators()
         for (auto ink : signs) {
             CHECK(Near(ink.Center().y, a.Axis()) && Near(ink.Height(), signs.front().Height()));
             const auto body = Layout(frac);
-            const auto inside = body.Ink().Moved({0, a.Baseline() - body.Baseline()});
+            const auto inside = body.Ink().Moved({0, a.Stops()[1].baseline - body.Baseline()});
             CHECK(ink.top < inside.top && ink.bottom > inside.bottom);
         }
     }

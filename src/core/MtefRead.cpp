@@ -1,4 +1,5 @@
 #include "Mtef.h"
+#include "MathOperators.h"
 #include "MtefTemplates.h"
 #include <algorithm>
 #include <cwchar>
@@ -39,7 +40,7 @@ class Reader {
     {
         throw reason + L" (MTEF, байт " + to_wstring(pos) + L").";
     }
-    void require(bool ok) const { if (!ok) fail(L"Повреждённые или неполные данные MathType"); }
+    void require(bool ok) const { if (!ok) fail(L"Поврежденные или неполные данные MathType"); }
     int byte() { require(pos < bytes.size()); return bytes[pos++]; }
     void skip(size_t n) { require(n <= bytes.size()-pos); pos += n; }
     int word() { const int lo = byte(); return lo + 256*byte(); }
@@ -149,7 +150,7 @@ class Reader {
                 if (n.variation & 128) n.variation = (n.variation & 127) | (byte()<<8);
                 byte();
                 break;
-            case Pile: skip(2); break;
+            case Pile: n.id = byte(); byte(); break;
             case Matrix: {
                 MatrixSpec spec;
                 byte();
@@ -207,7 +208,18 @@ class Reader {
             put(embellishments[e.id]);
         }
         Mark mark;
-        if (n.face > 0 && size_t(n.face) < std::size(styles)) mark.style = styles[n.face];
+        if (n.face > 0 && size_t(n.face) < std::size(styles)) {
+            const auto face = styles[n.face];
+            // MTEF records the resolved typeface even for ordinary math input.
+            // Restore automatic spacing, axis alignment and Greek/Latin runs.
+            // Keep explicit text, named functions, vectors and user styles.
+            const auto c = wchar_t(n.id);
+            const bool math = face == Style::Variable || face == Style::Number ||
+                ((face == Style::Greek || face == Style::UpperGreek) && c >= 0x370 && c <= 0x3ff) ||
+                ((face == Style::Symbol || face == Style::Extra) && GreekLetter(c) == c) ||
+                (face == Style::Function && MathOperators::Spaced(c));
+            if (!math) mark.style = face;
+        }
         if (n.size < 0 && n.size >= -4608 && n.size <= -32) {
             mark.size = SizeKind::Other;
             mark.hundredths = (100*(-n.size)+16)/32;
@@ -216,32 +228,35 @@ class Reader {
         put(wchar_t(n.id),mark);
         for (size_t j = 0; j < n.children.size(); ++j) put(Formula::close);
     }
-    void field(const Node& n, int level)
+    RowAlign field(const Node& n, int level)
     {
         require(n.type == Line || n.type == Pile);
+        auto align = n.type == Pile && n.id >= 1 && n.id <= 3 ? RowAlign(n.id - 1) : RowAlign::Left;
         bool initial = true;
         for (const auto& child : n.children) {
             if (n.type == Pile) {
                 if (!initial) put(L'\n');
                 field(child,level);
             } else if (child.type == Char) symbol(child,level);
-            else if (child.type == Pile) field(child,level);
+            else if (child.type == Pile) align = field(child,level);
             else if (child.type == Matrix) {
                 Mark mark;
                 mark.matrix = child.matrixSpec;
                 require(int(child.children.size()) == mark.matrix->rows*mark.matrix->cols);
                 put(Tpl::matrix,mark);
-                bool start = true;
-                for (const auto& cell : child.children) {
-                    if (!start) put(Formula::separator);
-                    field(cell,level);
-                    start = false;
-                }
-                put(Formula::close);
+                for (const auto& cell : child.children)
+                    finishField(cell, level, &cell == &child.children.back());
             } else if (child.type == Tmpl) structure(child,level);
             else fail(L"Неожиданный элемент в строке");
             initial = false;
         }
+        return align;
+    }
+    void finishField(const Node& n, int level, bool last)
+    {
+        Mark mark;
+        mark.alignment = field(n, level);
+        put(last ? Formula::close : Formula::separator, mark);
     }
     void structure(const Node& n, int level)
     {
@@ -255,8 +270,7 @@ class Reader {
         if (n.id == 29 && !n.variation && lines.size() == 2) {
             for (int j = 0; j < 2; ++j) {
                 put(j == 0 ? Formula::sub : Formula::sup);
-                field(*lines[j],level+1);
-                put(Formula::close);
+                finishField(*lines[j], level+1, true);
             }
             return;
         }
@@ -278,11 +292,8 @@ class Reader {
             }
             if (std::find(order.begin(),order.end(),nullptr) != order.end()) return false;
             put(c);
-            for (int j = 0; j < k; ++j) {
-                if (j) put(Formula::separator);
-                field(*order[j],level+int(Small(c,j)));
-            }
-            put(Formula::close);
+            for (int j = 0; j < k; ++j)
+                finishField(*order[j], level+int(Small(c,j)), j == k-1);
             return true;
         };
         if (match(Formula::sub) || match(Formula::sup)) return;
@@ -301,9 +312,9 @@ public:
         byte();
         const auto body = list(0);
         require(body.size() == 1);
-        field(body.front(),0);
+        out.alignment = field(body.front(),0);
         if (issues) {
-            if (issues > 5) problems += L"\n… ещё " + to_wstring(issues-5);
+            if (issues > 5) problems += L"\n… еще " + to_wstring(issues-5);
             return {{},L"В index пока нельзя перенести следующие фрагменты." + problems};
         }
         if (out.text.empty()) fail(L"Формула MathType пуста");

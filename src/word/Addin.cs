@@ -96,8 +96,12 @@ namespace IndexWord
 
         void ShowTag(Word.Field field, bool waitForEditor)
         {
+            if (Tags.Enabled(field.Result.Document)) OpenTag(field, waitForEditor);
+        }
+
+        void OpenTag(Word.Field field, bool waitForEditor)
+        {
             CloseTag();
-            if (!Tags.Enabled(field.Result.Document)) return;
             var popup = new TagPopup(field, waitForEditor);
             tagPopup = popup;
             popup.FormClosed += delegate { if (tagPopup == popup) tagPopup = null; };
@@ -146,7 +150,7 @@ namespace IndexWord
         {
             return (CanSwitch(control)
                 ? "Выберите index слева или MathType справа. Нажатие на переключатель меняет редактор. Выбор сохраняется в документе."
-                : "Переключение доступно при совместной работе с надстройкой MathType для Word. Без неё клавиши работают в index.") +
+                : "Переключение доступно при совместной работе с надстройкой MathType для Word. Без нее клавиши работают в index.") +
                 "\nCtrl+Alt+Q — в строку\nAlt+Q — отдельной строкой\nAlt+Shift+Q — с номером справа.";
         }
 
@@ -174,7 +178,7 @@ namespace IndexWord
 
         public string ReferenceLabel(Office.IRibbonControl control)
         {
-            return useTags ? "Поиск по тегам" : "Поиск по номерам";
+            return useTags ? "Режим «Теги»" : "Режим «Номера»";
         }
 
         void SetMode(bool enabled)
@@ -195,13 +199,12 @@ namespace IndexWord
                 if (id == "byNumber" || id == "byTag" || id == "referenceMode")
                 {
                     SetMode(id == "referenceMode" ? !Tags.Enabled(app.ActiveDocument) : id == "byTag");
-                    if (picker != null) picker.LoadRows(null);
                     return;
                 }
                 ClosePicker();
                 if (id == "reference")
                 {
-                    picker = new ReferencePicker(app, SetMode, field => ShowTag(field, false));
+                    picker = new ReferencePicker(app, field => OpenTag(field, false));
                     picker.FormClosed += delegate { picker = null; };
                     picker.Open(Commands.OwnerOf(app));
                 }

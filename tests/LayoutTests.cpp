@@ -1,4 +1,5 @@
 #include "render/Fonts.h"
+#include "core/Mtef.h"
 #include "render/MathTable.h"
 #include "render/Output.h"
 #include <algorithm>
@@ -42,6 +43,66 @@ int Geometry()
 {
     Fixture fonts;
     Formula f;
+    f.Load(L"123\n4");
+    f.SetAlignment(RowAlign::Center);
+    const FormulaLayout centeredRows(f.Data(), fonts);
+    CHECK(Near(centeredRows.Stops()[4].x, centeredRows.Stops()[1].x));
+    f.SetAlignment(RowAlign::Right);
+    const FormulaLayout rightRows(f.Data(), fonts);
+    CHECK(Near(rightRows.Stops()[5].x, rightRows.Stops()[3].x));
+    f.Move(0, true);
+    CHECK(f.Wrap(Tpl::fence));
+    f.Move(2);
+    f.SetAlignment(RowAlign::Center);
+    CHECK(FormulaData::ReadContents(f.Data().Contents()) == f.Data());
+    const FormulaLayout nestedRows(f.Data(), fonts);
+    CHECK(Near(nestedRows.Stops()[5].x, nestedRows.Stops()[2].x));
+    CHECK(nestedRows.Hit(nestedRows.Caret(5).Center()) == 5);
+    f.Move(f.Size());
+    CHECK(f.Insert(L"\n1"));
+    const auto exported = Mtef::Write(f.Data());
+    CHECK(Mtef::Read(exported.bytes).data == f.Data());
+    f.Undo();
+    f.Undo();
+    CHECK(f.Alignment() == RowAlign::Right);
+    for (wchar_t kind = Tpl::first; kind < Tpl::end; ++kind) {
+        if (Tpl::FenceIndex(kind) < 0) continue;
+        f.Load({kind, Tpl::fraction, Formula::separator, Tpl::fraction,
+                Formula::separator, Formula::close, Formula::close, Formula::close});
+        f.Move(2);
+        const auto symmetric = Render::Layout(f.Data());
+        f.AlignFences();
+        const auto fit = Render::Layout(f.Data());
+        CHECK(Near(symmetric.Stops()[1].baseline, symmetric.Baseline()));
+        CHECK(Near(fit.Stops()[1].baseline, fit.Baseline()));
+        CHECK(symmetric.Size().Height() > fit.Size().Height());
+        f.AlignFences();
+        const auto block = Render::Layout(f.Data());
+        CHECK(Near(block.Size().Height(), fit.Size().Height()));
+        CHECK(Near((block.Cell(2).top + block.Cell(5).bottom) / 2, block.Axis()));
+    }
+    // Compare the actual glyph placement after import and fragment paste.
+    for (auto text : {L"fλx+λf−y=−2", L"f\1i\3\2n\3+λ\1j+1\3=π", L"a≤b≈c⋅d", L"(−f)±λ"}) {
+        f.Load(text);
+        CHECK(f.Text() == text);
+        const auto ef = Mtef::Write(f.Data());
+        CHECK(ef.error.empty());
+        const auto imported = Mtef::Read(ef.bytes);
+        Formula pasted;
+        CHECK(imported.error.empty() && pasted.Paste(imported.data));
+        CHECK(pasted.Data() == f.Data());
+        const auto typed = Render::Layout(f.Data()), actual = Render::Layout(pasted.Data());
+        CHECK(typed.Runs().size() == actual.Runs().size());
+        for (size_t i = 0; i < typed.Runs().size(); ++i) {
+            const auto& a = typed.Runs()[i];
+            const auto& b = actual.Runs()[i];
+            CHECK(Near(a.origin.x, b.origin.x) && Near(a.origin.y, b.origin.y) && Near(a.em, b.em));
+            CHECK(a.glyphs.ids == b.glyphs.ids && a.glyphs.advances == b.glyphs.advances);
+            for (size_t j = 0; j < a.glyphs.offsets.size(); ++j)
+                CHECK(Near(a.glyphs.offsets[j].x, b.glyphs.offsets[j].x) &&
+                      Near(a.glyphs.offsets[j].y, b.glyphs.offsets[j].y));
+        }
+    }
     for (auto sample : {L"aαa", L"aβa", L"aλa", L"xπx", L"xΩx"}) {
         f.Load(sample);
         const auto mixed = Render::Layout(f.Data());

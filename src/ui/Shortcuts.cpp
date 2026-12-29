@@ -15,6 +15,9 @@ constexpr int comma = VK_OEM_COMMA, dot = VK_OEM_PERIOD, equal = VK_OEM_PLUS, mi
               bracket = VK_OEM_4, closeBracket = VK_OEM_6;
 
 constexpr Binding bindings[] = {
+    {0, ctrl|shift|'A', 0, ID_FENCE_CYCLE},
+    {0, ctrl|shift|'L', 0, ID_ALIGN_LEFT}, {0, ctrl|shift|'J', 0, ID_ALIGN_CENTER},
+    {0, ctrl|shift|'R', 0, ID_ALIGN_RIGHT},
     {Palette::matrixFirst+2, M, '2'}, {Palette::matrixFirst+5, M, '3'}, {Palette::matrixFirst+8, M, '4'},
     {Palette::matrixNew, M, 'N', ID_MATRIX_NEW}, {0, M, 'C', ID_MATRIX_CHANGE},
     {0, M, 'A', ID_MATRIX_ABOVE}, {0, M, 'B', ID_MATRIX_BELOW},
@@ -152,7 +155,7 @@ bool Sequence::Press(int key, wchar_t& code, unsigned& command)
     for (auto b : bindings) {
         if (key != b.first) continue;
         if (b.second) first_ = key;
-        else code = b.code;
+        else { code = b.code; command = b.command; }
         return true;
     }
     return false;

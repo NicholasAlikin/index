@@ -162,6 +162,9 @@ BEGIN_MESSAGE_MAP(EditorView, CView)
     ON_COMMAND(ID_VIEW_ZOOM, &EditorView::OnZoom)
     ON_COMMAND(ID_VIEW_ZOOM_IN, &EditorView::OnZoomIn)
     ON_COMMAND(ID_VIEW_ZOOM_OUT, &EditorView::OnZoomOut)
+    ON_COMMAND_RANGE(ID_FENCE_ALIGN, ID_FENCE_CYCLE, &EditorView::OnFenceAlign)
+    ON_COMMAND_RANGE(ID_ALIGN_LEFT, ID_ALIGN_RIGHT, &EditorView::OnAlign)
+    ON_UPDATE_COMMAND_UI_RANGE(ID_ALIGN_LEFT, ID_ALIGN_RIGHT, &EditorView::OnUpdateAlign)
     ON_COMMAND_RANGE(ID_STYLE_MATH, ID_STYLE_OTHER, &EditorView::OnStyle)
     ON_COMMAND_RANGE(ID_ONCE_VECTOR, ID_ONCE_GREEK, &EditorView::OnStyle)
     ON_COMMAND_RANGE(ID_SIZE_AUTO, ID_SIZE_SMALLER, &EditorView::OnSizeCommand)
@@ -347,6 +350,29 @@ void EditorView::UpdateStatus()
     sizePane_.SetWindowText(size);
 }
 
+void EditorView::OnFenceAlign(UINT id)
+{
+    auto& formula = static_cast<FormulaDoc*>(GetDocument())->Draft();
+    if (id == ID_FENCE_CYCLE) formula.AlignFences();
+    else DefineFenceAlignment(edit_, formula);
+    edit_.SetFocus();
+    edit_.Refresh();
+}
+
+void EditorView::OnAlign(UINT id)
+{
+    auto& formula = static_cast<FormulaDoc*>(GetDocument())->Draft();
+    formula.SetAlignment(static_cast<RowAlign>(id - ID_ALIGN_LEFT));
+    edit_.SetFocus();
+    edit_.Refresh();
+}
+
+void EditorView::OnUpdateAlign(CCmdUI* ui)
+{
+    const auto& formula = static_cast<FormulaDoc*>(GetDocument())->Draft();
+    ui->SetCheck(ui->m_nID == ID_ALIGN_LEFT + static_cast<UINT>(formula.Alignment()));
+}
+
 void EditorView::OnStyle(UINT id)
 {
     auto& formula = static_cast<FormulaDoc*>(GetDocument())->Draft();
@@ -417,7 +443,7 @@ BOOL EditorView::PreTranslateMessage(MSG* message)
         const bool handled = sequence_.Press(Keys::PhysicalKey(key, scan, modifiers), code, command);
         if (pending != sequence_.Pending()) Invalidate(FALSE);
         if (handled) {
-            if (command) OnMatrix(command);
+            if (command) OnCmdMsg(command, CN_COMMAND, nullptr, nullptr);
             else if (code) {
                 if (!Palette::Insert(formula, code)) ::MessageBeep(MB_ICONWARNING);
                 edit_.Refresh();

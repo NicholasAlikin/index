@@ -239,6 +239,33 @@ namespace IndexWord
             finally { if (updating) app.ScreenUpdating = true; }
         }
 
+        // Word includes nested counters and embedded objects in Fields. Read
+        // their order once, avoiding a COM call for each irrelevant field.
+        // This is only a filter: always check the live field before editing.
+        static IEnumerable<Word.Field> Candidates(Word.Document doc)
+        {
+            Word.Fields fields = doc.Fields;
+            int count = fields.Count;
+            if (count >= 64 && !doc.TrackRevisions)
+            {
+                Word.Range story = doc.Content;
+                var mode = story.TextRetrievalMode;
+                mode.IncludeHiddenText = true;
+                mode.IncludeFieldCodes = true;
+                string text = story.Text ?? "";
+                var starts = Regex.Matches(text, @"\x13\s*(SEQ\b|EMBED\b|=)?", FieldOptions);
+                // Fields in results (e.g. a generated TOC) can be absent
+                // from the code view. Never use partial field ordinals.
+                if (starts.Count == count)
+                {
+                    for (int i = 0; i < count; ++i)
+                        if (!starts[i].Groups[1].Success) yield return fields[i + 1];
+                    yield break;
+                }
+            }
+            foreach (Word.Field field in fields) yield return field;
+        }
+
         static void RefreshFields(Word.Document doc, Code code, Word.Range selection, int scope)
         {
             // Collect once, before replacing any nested fields. Determine the
@@ -246,7 +273,7 @@ namespace IndexWord
             var numbers = new List<KeyValuePair<Word.Field, bool>>();
             var links = new List<KeyValuePair<Word.Field, string>>();
             int start = scope == 2 ? selection.Start : 0, end = scope == 2 ? selection.End : 0;
-            foreach (Word.Field f in doc.Fields)
+            foreach (Word.Field f in Candidates(doc))
             {
                 var type = f.Type;
                 if (type == Word.WdFieldType.wdFieldQuote && !f.Locked)
@@ -264,11 +291,24 @@ namespace IndexWord
                 }
             }
 
-            // Replace already updates the outer QUOTE. Evaluate counters in
-            // document order, then refresh references (including forward REF).
+            // Build the nested fields once. Copy only the instruction, never
+            // the enclosing QUOTE, its bookmarks or its displayed result.
+            Word.Range template = null;
             foreach (var number in numbers)
-                if (number.Value) code.Replace(number.Key);
-                else number.Key.Update();
+            {
+                Word.Field field = number.Key;
+                if (number.Value)
+                {
+                    if (template == null)
+                    {
+                        code.Replace(field); // Also updates the first QUOTE.
+                        if (!doc.TrackRevisions) template = field.Code;
+                        continue;
+                    }
+                    field.Code.FormattedText = template.FormattedText;
+                }
+                field.Update();
+            }
 
             var bookmarks = doc.Bookmarks;
             var missing = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);

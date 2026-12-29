@@ -65,15 +65,20 @@ Preview makeIndex(IStorage* output, const FormulaData& formula)
     return result;
 }
 
-Preview makeMathType(IStorage* input, IStorage* output)
+std::optional<FormulaData> readIndex(IStorage* input)
 {
     CLSID cls{};
-    check(SUCCEEDED(ReadClassStg(input,&cls)) && cls == formulaClass,L"Выберите формулу index.");
+    if (FAILED(ReadClassStg(input,&cls)) || cls != formulaClass) return {};
     const auto raw = stream(input,L"Contents");
-    check(!raw.empty() && raw.size()%2 == 0 && raw.size() <= FormulaData::maxContents*2);
+    if (raw.empty() || raw.size()%2 || raw.size() > FormulaData::maxContents*2) return {};
     wstring contents(raw.size()/2,L'\0');
     memcpy(contents.data(),raw.data(),raw.size());
-    const auto formula = FormulaData::ReadContents(contents);
+    return FormulaData::ReadContents(contents);
+}
+
+Preview makeMathType(IStorage* input, IStorage* output)
+{
+    const auto formula = readIndex(input);
     check(formula.has_value(),L"Не удалось прочитать формулу index.");
     const auto ef = Mtef::Write(*formula);
     if (!ef.error.empty()) throw ef.error;
@@ -193,12 +198,27 @@ bool transfer(bool toIndex, bool batch)
 }
 }
 
+bool ReadObject(HGLOBAL block, Mtef::Import& result, bool indexOnly)
+{
+    if (!block || !GlobalSize(block) || GlobalSize(block) > limit) return false;
+    CComPtr<ILockBytes> bytes;
+    CComPtr<IStorage> storage;
+    CLSID cls{};
+    if (FAILED(CreateILockBytesOnHGlobal(block,FALSE,&bytes)) ||
+        FAILED(StgOpenStorageOnILockBytes(bytes,nullptr,STGM_READ|STGM_SHARE_EXCLUSIVE,nullptr,0,&storage)) ||
+        FAILED(ReadClassStg(storage,&cls))) return false;
+    if (cls != formulaClass) return !indexOnly && ReadNative(storage,result);
+    if (auto data = readIndex(storage)) result.data = std::move(*data);
+    else result.error = L"Не удалось прочитать формулу index.";
+    return true;
+}
+
 bool ReadNative(IStorage* storage, Mtef::Import& result)
 {
     CLSID cls{};
     if (!storage || FAILED(ReadClassStg(storage,&cls)) || cls != mathType) return false;
     const auto bytes = stream(storage,L"Equation Native");
-    result.error = L"Повреждён поток Equation Native объекта MathType.";
+    result.error = L"Поврежден поток Equation Native объекта MathType.";
     if (bytes.size() >= 28) {
         WORD header = 0;
         DWORD length = 0;

@@ -2,6 +2,7 @@
 #include "ui/Editor.h"
 #include "ole/Registration.h"
 #include "ole/Exchange.h"
+#include "ole/Clipboard.h"
 #include "res/resource.h"
 #include <shellapi.h>
 
@@ -23,6 +24,7 @@ public:
         wc.lpszClassName = brokerClass;
         if (!AfxRegisterClass(&wc) || !CreateEx(WS_EX_TOOLWINDOW, brokerClass, L"index",
                 WS_POPUP, 0, 0, 0, 0, nullptr, nullptr)) return false;
+        AddClipboardFormatListener(m_hWnd);
         icon_.cbSize = sizeof(icon_);
         icon_.hWnd = m_hWnd;
         icon_.uID = 1;
@@ -81,8 +83,29 @@ private:
         COleObjectFactory::RevokeAll();
         DestroyWindow();
     }
+    unsigned clipboardRetries_ = 0;
+    afx_msg LRESULT ClipboardUpdate(WPARAM, LPARAM)
+    {
+        // Let Word finish publishing its delayed formats before requesting storage.
+        clipboardRetries_ = 5;
+        SetTimer(1,40,nullptr);
+        return 0;
+    }
+    afx_msg void OnTimer(UINT_PTR id)
+    {
+        KillTimer(id);
+        try {
+            if (!SupplyMathType() && clipboardRetries_) {
+                --clipboardRetries_;
+                SetTimer(1,40,nullptr);
+            }
+        } catch (const std::bad_alloc&) {
+            // Optional format only. The original clipboard is still intact.
+        }
+    }
     afx_msg void OnDestroy()
     {
+        RemoveClipboardFormatListener(m_hWnd);
         Shell_NotifyIcon(NIM_DELETE, &icon_);
         CWnd::OnDestroy();
         PostQuitMessage(0);
@@ -91,6 +114,8 @@ private:
 };
 
 BEGIN_MESSAGE_MAP(BackgroundWindow, CWnd)
+    ON_MESSAGE(WM_CLIPBOARDUPDATE, &BackgroundWindow::ClipboardUpdate)
+    ON_WM_TIMER()
     ON_MESSAGE(newFormula, &BackgroundWindow::NewFormula)
     ON_MESSAGE(trayEvent, &BackgroundWindow::TrayEvent)
     ON_REGISTERED_MESSAGE(taskbarCreated, &BackgroundWindow::AddIcon)

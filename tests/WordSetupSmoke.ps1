@@ -40,6 +40,13 @@ $dll = [Reflection.Assembly]::LoadFrom("$bin\Index.Word.dll")
 $addin = $dll.GetType('IndexWord.Addin', $true)
 $prog = $addin.GetCustomAttributes([Runtime.InteropServices.ProgIdAttribute], $false)[0].Value
 $clsid = $addin.GUID.ToString('B')
+if ($prog -ne 'Index.WordAddin' -or $clsid -ne '{F1BF13B0-A688-45D6-87C1-706FBEF4D22A}') {
+    throw 'The persistent Word add-in identity changed.'
+}
+$reader = [IO.StreamReader]::new($dll.GetManifestResourceStream('IndexWord.Ribbon.xml'))
+try { [xml]$ribbon = $reader.ReadToEnd() } finally { $reader.Dispose() }
+$tabs = @($ribbon.customUI.ribbon.tabs.tab)
+if ($tabs.Count -ne 1 -or $tabs[0].id -ne 'IndexTab') { throw 'Expected one IndexTab.' }
 $server = "Software\Classes\CLSID\$clsid\InprocServer32"
 $office = "Software\Microsoft\Office\Word\Addins\$prog"
 $library = 'C:\Test folder\Формулы\Index.Word.dll'
@@ -53,14 +60,22 @@ function Read-TestValue($path, $name) {
     try { $key.GetValue($name) } finally { $key.Dispose() }
 }
 try {
-    foreach ($path in $other,$library,$library) {
-        $register.Invoke($null, @($root, $path, $dll.FullName))
+    $assembly = $dll.FullName -replace 'Version=[^,]+','Version=0.0.0.1'
+    foreach ($path in $other,$other,$library,$library) {
+        $register.Invoke($null, @($root, $path, $assembly))
+        $keys = $root.OpenSubKey('Software\Microsoft\Office\Word\Addins')
+        try {
+            if ($keys.SubKeyCount -ne 1 -or $keys.GetSubKeyNames()[0] -ne $prog) {
+                throw 'Expected one Word add-in after upgrade or relocation.'
+            }
+        } finally { $keys.Dispose() }
         if ((Read-TestValue $server 'CodeBase') -ne ([uri]$path).AbsoluteUri -or
             (Read-TestValue $server 'Class') -ne $addin.FullName -or
-            (Read-TestValue $server 'Assembly') -ne $dll.FullName -or
+            (Read-TestValue $server 'Assembly') -ne $assembly -or
             (Read-TestValue "Software\Classes\$prog\CLSID" '') -ne $clsid -or
             (Read-TestValue $office 'LoadBehavior') -isnot [int] -or
             (Read-TestValue $office 'LoadBehavior') -ne 3) { throw 'Registration mismatch.' }
+        $assembly = $dll.FullName
     }
     try {
         $remove.Invoke($null, @($root, $other))

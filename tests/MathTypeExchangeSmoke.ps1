@@ -16,6 +16,31 @@ Write-Host "Existing WINWORD processes: $before"
 $word = New-Object -ComObject Word.Application
 if ($word.Visible -or $word.Documents.Count) { throw 'Expected an empty, hidden instance.' }
 $doc = $seed = $edit = $null
+Add-Type @'
+using System.Runtime.InteropServices;
+public static class WordObjectClipboard {
+    [DllImport("user32")] public static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32", CharSet=CharSet.Unicode)] public static extern uint RegisterClipboardFormat(string name);
+}
+'@
+function Test-ObjectPaste($shape) {
+    $shape.Select()
+    $word.Selection.Copy()
+    if ($shape.OLEFormat.ProgID -eq 'Equation.index.1') {
+        $ef = [WordObjectClipboard]::RegisterClipboardFormat('MathType EF')
+        $wait = [Diagnostics.Stopwatch]::StartNew()
+        while (![WordObjectClipboard]::IsClipboardFormatAvailable($ef)) {
+            if ($wait.ElapsedMilliseconds -gt 2000) { throw 'Missing MathType EF for index object.' }
+            Start-Sleep -Milliseconds 25
+        }
+    }
+    [IndexSmoke]::Replace($edit,'')
+    [IndexSmoke]::Ctrl($edit,'V')
+    Start-Sleep -Milliseconds 150
+    $value = [IndexSmoke]::Read($edit)
+    Write-Host "$($shape.OLEFormat.ProgID) → index: $value"
+    if ($value -cne 'S=a^{2}') { throw 'Word object paste failed.' }
+}
 try {
     $new = @(Get-Process WINWORD | Where-Object { $_.Id -notin $before })
     if ($new.Count -ne 1) { throw 'Could not identify test Word.' }
@@ -40,6 +65,7 @@ try {
     $doc.Close(0)
     $doc = $null
     if ($hash -ne (Get-FileHash "$dir\source.docx").Hash) { throw 'Source file changed.' }
+    Copy-Item "$dir\journal.docx" "$dir\sample.docx"
     $doc = $word.Documents.Open("$dir\journal.docx",$false,$false,$false)
     $count = $exchange.GetMethod('ExportCopy',$flags).Invoke($null,@($doc,"$dir\index.docx",$true))
     $copy = $word.Documents.Open("$dir\index.docx",$false,$false,$false)
@@ -62,6 +88,11 @@ try {
     $edit = Get-TestEditor
     if (!$edit -or [IndexSmoke]::Read($edit) -cne 'S=a^{2}') { throw 'Index failed to open the imported power.' }
     $frame = [IndexSmoke]::Root($edit)
+    foreach ($file in 'source','sample') {
+        $sample = $word.Documents.Open("$dir\$file.docx",$false,$true,$false)
+        try { Test-ObjectPaste $sample.InlineShapes.Item(1) }
+        finally { $sample.Close(0) }
+    }
     [IndexSmoke]::Replace($edit,'a=b')
     [IndexSmoke]::Finish($edit,$true)
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -74,7 +105,7 @@ try {
     $doc.Close(0)
     $doc = $word.Documents.Open("$dir\edited.docx",$false,$false,$false)
     if ((Get-TestEditor) -ne [IntPtr]::Zero) { throw 'Unexpected editor.' }
-    $doc.InlineShapes.Item(1).OLEFormat.DoVerb(0)
+    $exchange.GetMethod('Open',$flags).Invoke($null,@($doc.InlineShapes.Item(1).Range,$true))
     $edit = Get-TestEditor
     if (!$edit -or [IndexSmoke]::Read($edit) -cne 'a=b') { throw 'Edited data did not persist.' }
     Write-Host "PASS Word → MathType, REF, PDF, index edit and reopen. $dir"

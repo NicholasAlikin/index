@@ -32,6 +32,7 @@ constexpr int FenceIndex(wchar_t c)
     if (c >= halfFence && c < braKet) return 24 + c - halfFence;
     return -1;
 }
+constexpr bool IsFence(wchar_t c) { return FenceIndex(c) >= 0 || c == braKet; }
 constexpr bool Operator(wchar_t c)
 {
     if (c < op || c >= halfFence) return false;

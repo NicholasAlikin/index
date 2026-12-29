@@ -1,4 +1,5 @@
 #include "Editor.h"
+#include "StyleDialog.h"
 #include "core/Latex.h"
 #include "ole/FormulaDoc.h"
 #include "res/resource.h"
@@ -69,6 +70,9 @@ private:
             if (!Formula::Valid(next, true)) {
                 status = L"После вставки формула превысит ограничение по длине, числу полей или глубине вложения.";
             } else {
+                const auto mode = NewFenceAlignment();
+                for (size_t i = 0; i < result.data.text.size(); ++i)
+                    if (Tpl::IsFence(result.data.text[i])) result.data.marks[i].fenceAlign = mode;
                 preview_.LoadData(std::move(result.data));
                 try {
                     layout_ = Render::Layout(preview_.Data());

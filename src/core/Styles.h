@@ -27,12 +27,17 @@ struct SizeValue {
     bool operator==(const SizeValue&) const = default;
 };
 
+enum class FenceAlign { Symmetric, Fit, Center };
+enum class RowAlign { Left, Center, Right };
+
 struct Mark {
     Style style = Style::Math;
     FontStyle custom;
     SizeKind size = SizeKind::Auto;
     int hundredths = 0; // explicit point size for SizeKind::Other
     MatrixMark matrix; // only on Tpl::matrix
+    FenceAlign fenceAlign = FenceAlign::Symmetric; // opening fence token
+    RowAlign alignment = RowAlign::Left; // ending separator or close of a field
     bool operator==(const Mark&) const = default;
 };
 

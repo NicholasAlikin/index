@@ -40,6 +40,9 @@ protected:
     afx_msg void OnZoom();
     afx_msg void OnZoomIn();
     afx_msg void OnZoomOut();
+    afx_msg void OnFenceAlign(UINT id);
+    afx_msg void OnAlign(UINT id);
+    afx_msg void OnUpdateAlign(CCmdUI* ui);
     afx_msg void OnStyle(UINT id);
     afx_msg void OnSizeCommand(UINT id);
     afx_msg void OnUpdateFormat(CCmdUI* ui);

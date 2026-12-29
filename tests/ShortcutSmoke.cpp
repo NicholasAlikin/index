@@ -83,6 +83,37 @@ class ShortcutSmoke final : public CWinApp {
         return true;
     }
 
+    // Only inspect dialogs on this isolated frame's thread. Leave the user's
+    // preference for new fences untouched.
+    static void CALLBACK ChooseFence(HWND, UINT, UINT_PTR timer, DWORD)
+    {
+        ::KillTimer(nullptr, timer);
+        ::EnumThreadWindows(::GetCurrentThreadId(), [](HWND dlg, LPARAM) -> BOOL {
+            if (!::GetDlgItem(dlg, IDC_FENCE_SAMPLE)) return TRUE;
+            const int first = IDC_FENCE_SELECTED;
+            const bool enabled = ::IsWindowEnabled(::GetDlgItem(dlg, first));
+            const bool fit = ::IsDlgButtonChecked(dlg, first+1) == BST_CHECKED;
+            ::SendDlgItemMessage(dlg, first + (fit ? 2 : 1), BM_CLICK, 0, 0);
+            ::PostMessage(dlg, WM_COMMAND, enabled && !fit ? IDOK : IDCANCEL, 0);
+            return FALSE;
+        }, 0);
+    }
+
+    bool TestFenceDialog(Formula& f)
+    {
+        f.Load({Tpl::fence, L'a', Formula::close, Tpl::halfFence, L'b', Formula::close});
+        f.Move(0, true);
+        for (int pass = 0; pass < 2; ++pass) {
+            CHECK(::SetTimer(nullptr, 0, 80, ChooseFence));
+            m_pMainWnd->SendMessage(WM_COMMAND, ID_FENCE_ALIGN);
+            CHECK(f.Data().marks[0].fenceAlign == FenceAlign::Fit);
+            CHECK(f.Data().marks[3].fenceAlign == FenceAlign::Fit && f.Selected());
+        }
+        f.Undo();
+        CHECK(!f.CanUndo() && f.Data().marks[0].fenceAlign == FenceAlign::Symmetric);
+        return true;
+    }
+
     bool Test(Formula& f)
     {
         using namespace Keys;
@@ -113,6 +144,13 @@ class ShortcutSmoke final : public CWinApp {
         CHECK(Shortcut(L'≈', false) == L"Ctrl+K, ~");
         CHECK(Shortcut(L'∮', false).empty());
         CHECK(Shortcut(Tpl::accent, false) == L"Ctrl+-");
+        f.Load(L"abc\nx");
+        CHECK(Key(ctrl|shift|'J') && f.Alignment() == RowAlign::Center);
+        CHECK(Key(ctrl|shift|'Q', 0x13) && f.Alignment() == RowAlign::Right);
+        CHECK(Key(ctrl|shift|'Q', 0x26) && f.Alignment() == RowAlign::Left);
+        CHECK(Key(ctrl|shift|'Q', 0x24) && f.Alignment() == RowAlign::Center);
+        f.Undo();
+        CHECK(f.Alignment() == RowAlign::Left);
         Sequence zoom;
         wchar_t zoomCode{};
         unsigned zoomCommand{};
@@ -146,7 +184,7 @@ class ShortcutSmoke final : public CWinApp {
             f.Undo();
             CHECK(f.Text().empty());
         }
-        CHECK(used.size() == 137);
+        CHECK(used.size() == 141);
         CHECK(Shortcut(Tpl::fence + 4, false) == L"Ctrl+T, |");
         CHECK(Key(ctrl|'T') && !Key(VK_OEM_5) && f.Text().empty());
         CHECK(Key(VK_ESCAPE) && IsWindow(edit_));
@@ -205,6 +243,17 @@ class ShortcutSmoke final : public CWinApp {
             if (lang != 0x409 && lang != 0x419) continue;
             f.Load(L"");
             auto vk = [layout](UINT scan) { return MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK, layout); };
+            f.Load({Tpl::fence, L'x', Formula::close});
+            f.Move(1);
+            for (auto mode : {FenceAlign::Fit, FenceAlign::Center, FenceAlign::Symmetric}) {
+                CHECK(Key(ctrl|shift|vk(0x1e), 0x1e) && f.Data().marks[0].fenceAlign == mode);
+                CHECK(f.Caret() == 1 && !f.Selected());
+            }
+            f.Load(L"123\n4");
+            CHECK(Key(ctrl|shift|vk(0x24), 0x24) && f.Alignment() == RowAlign::Center);
+            CHECK(Key(ctrl|shift|vk(0x13), 0x13) && f.Alignment() == RowAlign::Right);
+            CHECK(Key(ctrl|shift|vk(0x26), 0x26) && f.Alignment() == RowAlign::Left);
+            f.Load(L"");
             CHECK(Key(ctrl|vk(0x32), 0x32) && Key(vk(0x4), 0x4) && f.CurrentMatrix()->rows == 3);
             CHECK(Key(ctrl|vk(0x32), 0x32) && Key(shift|vk(0x20), 0x20) && f.CurrentMatrix()->cols == 2);
             f.Load(L"");
@@ -245,7 +294,7 @@ class ShortcutSmoke final : public CWinApp {
         view->SyncFromDocument();
         BYTE original[256]{};
         if (GetKeyboardState(original)) {
-            result_ = Test(doc->Draft()) && TestLatex() ? 0 : 1;
+            result_ = Test(doc->Draft()) && TestFenceDialog(doc->Draft()) && TestLatex() ? 0 : 1;
             SetKeyboardState(original);
         }
         m_pMainWnd = nullptr;

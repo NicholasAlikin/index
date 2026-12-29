@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Word = Microsoft.Office.Interop.Word;
@@ -13,23 +14,19 @@ namespace IndexWord
     {
         readonly Word.Application app;
         readonly Word.Range point;
-        readonly Action<bool> setMode;
-        readonly RadioButton numbers = new RadioButton { Text = "Номера", Appearance = Appearance.Button };
-        readonly RadioButton tags = new RadioButton { Text = "Теги", Appearance = Appearance.Button };
         readonly TextBox search = new TextBox();
         readonly ListView list = new ListView { View = View.Details, MultiSelect = false, FullRowSelect = true,
-            HideSelection = false, HeaderStyle = ColumnHeaderStyle.Nonclickable, AccessibleName = "Формулы" };
-        readonly Label count = new Label();
-        readonly Button edit = new Button { Text = "Задать тег…" };
+            HideSelection = false, OwnerDraw = true, AccessibleName = "Формулы" };
         readonly Button insert = new Button { Text = "Вставить" };
         readonly Button compact = new Button { Text = "Скрыть список" };
         readonly List<ListViewItem> rows = new List<ListViewItem>();
         int expandedHeight;
-        bool changing, finishing;
+        int sortColumn = 1;
+        bool descending, finishing;
 
         internal Word.Document Document { get; private set; }
 
-        internal ReferencePicker(Word.Application application, Action<bool> switchMode, Action<Word.Field> editTag)
+        internal ReferencePicker(Word.Application application, Action<Word.Field> editTag)
         {
             app = application;
             point = app.Selection.Range.Duplicate;
@@ -37,31 +34,51 @@ namespace IndexWord
                 throw new InvalidOperationException("Установите курсор в основном тексте документа.");
             point.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
             Document = point.Document;
-            setMode = switchMode;
             SuspendLayout();
             Text = "Ссылка на формулу — index";
             Font = SystemFonts.MessageBoxFont;
             ShowInTaskbar = ShowIcon = MaximizeBox = MinimizeBox = false;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.Manual;
-            ClientSize = new Size(432, 369);
-            Place(new Label { Text = "Дважды щёлкните номер в документе", AutoEllipsis = true }, 12, 14, 283, 24);
+            ClientSize = new Size(432, 344);
+            Place(new Label { Text = "Дважды щелкните номер в документе", AutoEllipsis = true }, 12, 14, 283, 24);
             Place(compact, 298, 8, 122, 27);
-            numbers.TextAlign = tags.TextAlign = ContentAlignment.MiddleCenter;
-            Place(numbers, 12, 46, 74, 27);
-            Place(tags, 85, 46, 63, 27);
-            Place(search, 158, 48, 262, 25);
+            search.AccessibleName = "Поиск по тегу";
+            Place(search, 12, 48, 408, 25);
             Place(list, 12, 84, 408, 208);
-            Place(count, 12, 299, 405, 23);
-            Place(edit, 12, 329, 125, 28);
-            Place(insert, 220, 329, 95, 28);
+            Place(insert, 220, 304, 95, 28);
             var cancel = new Button { Text = "Отмена" };
-            Place(cancel, 325, 329, 95, 28);
+            Place(cancel, 325, 304, 95, 28);
             AcceptButton = insert;
             CancelButton = cancel;
             cancel.Click += delegate { Close(); };
             insert.Click += delegate { if (Selected != null) Complete(Selected); };
-            list.ItemActivate += delegate { insert.PerformClick(); };
+            list.DrawColumnHeader += DrawHeader;
+            list.DrawItem += (sender, e) => e.DrawDefault = true;
+            list.DrawSubItem += (sender, e) => e.DrawDefault = true;
+            list.ColumnClick += delegate(object sender, ColumnClickEventArgs e) {
+                descending = sortColumn == e.Column && !descending;
+                sortColumn = e.Column;
+                Filter();
+                list.Refresh();
+            };
+            // Use the event coordinates even when the first cell has no text.
+            list.MouseDown += delegate(object sender, MouseEventArgs e) {
+                if (e.Clicks != 2 || e.Button != MouseButtons.Left) return;
+                var hit = list.HitTest(e.Location);
+                if (hit.Item == null) return;
+                var field = (Word.Field)hit.Item.Tag;
+                bool tag = hit.SubItem == hit.Item.SubItems[0];
+                BeginInvoke(new Action(delegate {
+                    if (IsDisposed) return;
+                    if (!tag) { Complete(field); return; }
+                    try { editTag(field); }
+                    catch (Exception ex) { Fail(ex); }
+                }));
+            };
+            list.KeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; insert.PerformClick(); }
+            };
             list.SelectedIndexChanged += delegate { Buttons(); };
             search.TextChanged += delegate { Filter(); };
             search.KeyDown += delegate(object sender, KeyEventArgs e) {
@@ -69,15 +86,9 @@ namespace IndexWord
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; insert.PerformClick(); }
                 if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; Close(); }
             };
-            numbers.CheckedChanged += delegate { if (!changing && numbers.Checked) ChangeMode(false); };
-            tags.CheckedChanged += delegate { if (!changing && tags.Checked) ChangeMode(true); };
-            edit.Click += delegate {
-                try { if (Selected != null) editTag(Selected); }
-                catch (Exception ex) { Fail(ex); }
-            };
             compact.Click += delegate {
                 bool hide = ClientSize.Height == expandedHeight;
-                ClientSize = new Size(ClientSize.Width, hide ? numbers.Top - 1 : expandedHeight);
+                ClientSize = new Size(ClientSize.Width, hide ? search.Top - 1 : expandedHeight);
                 compact.Text = hide ? "Показать список" : "Скрыть список";
                 if (hide)
                 {
@@ -122,28 +133,42 @@ namespace IndexWord
             base.OnFormClosed(e);
         }
 
-        void ChangeMode(bool useTags)
+        [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern int StrCmpLogicalW(string left, string right);
+
+        void DrawHeader(object sender, DrawListViewColumnHeaderEventArgs e)
         {
-            try { setMode(useTags); LoadRows(null); }
-            catch (Exception ex) { Fail(ex); }
+            e.DrawBackground();
+            int gap = Math.Max(2, e.Bounds.Height / 6);
+            var label = Rectangle.Inflate(e.Bounds, -gap, 0);
+            label.Width = Math.Max(0, label.Width - 3 * gap);
+            TextRenderer.DrawText(e.Graphics, e.Header.Text, list.Font, label, SystemColors.ControlText,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            if (e.Bounds.Width < 4 * gap) return;
+            int x = e.Bounds.Right - 2 * gap, y = e.Bounds.Top + e.Bounds.Height / 2;
+            bool active = e.ColumnIndex == sortColumn;
+            var brush = active ? SystemBrushes.ControlText : SystemBrushes.GrayText;
+            if (!active || !descending) Arrow(e.Graphics, brush, x, active ? y + gap / 2 : y - 1, -gap);
+            if (!active || descending) Arrow(e.Graphics, brush, x, active ? y - gap / 2 : y + 1, gap);
+        }
+
+        static void Arrow(Graphics graphics, Brush brush, int x, int y, int delta)
+        {
+            graphics.FillPolygon(brush, new[] {
+                new Point(x - delta, y), new Point(x + delta, y), new Point(x, y + delta) });
         }
 
         internal void LoadRows(Word.Field selected)
         {
-            bool useTags = Tags.Enabled(Document);
-            changing = true;
-            numbers.Checked = !useTags;
-            tags.Checked = useTags;
-            changing = false;
-            edit.Visible = useTags;
-            search.AccessibleName = useTags ? "Поиск по тегу" : "Поиск по номеру";
-            var map = useTags ? Tags.Read(Document) : null;
+            var map = Tags.Read(Document);
             rows.Clear();
-            list.Columns.Clear();
-            int col = list.ClientSize.Width / 6;
-            if (useTags) list.Columns.Add("Тег", 3 * col);
-            list.Columns.Add("Номер", (useTags ? 2 : 5) * col);
-            list.Columns.Add("Стр.", col - SystemInformation.VerticalScrollBarWidth);
+            if (list.Columns.Count == 0)
+            {
+                int width = list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+                list.Columns.Add("Тег", width / 2);
+                list.Columns.Add("Номер", width / 3);
+                list.Columns.Add("Стр.", width / 6);
+            }
             int focus = selected == null ? -1 : selected.Code.Start;
             ListViewItem current = null;
             var fields = Numbers.List(Document);
@@ -152,8 +177,8 @@ namespace IndexWord
             {
                 Word.Range result = field.Result;
                 string tag = Tags.For(field, map);
-                var item = new ListViewItem(useTags ? tag : result.Text) { Tag = field };
-                if (useTags) item.SubItems.Add(result.Text);
+                var item = new ListViewItem(tag) { Tag = field };
+                item.SubItems.Add(result.Text);
                 item.SubItems.Add(pages.Read(result));
                 rows.Add(item);
                 if (focus >= 0 && focus == field.Code.Start) current = item;
@@ -229,13 +254,24 @@ namespace IndexWord
         void Filter()
         {
             string query = search.Text.Trim();
+            var previous = list.SelectedItems.Count == 1 ? list.SelectedItems[0] : null;
+            var matches = rows.Where(row => row.Text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0);
+            var comparer = Comparer<string>.Create(StrCmpLogicalW);
+            Func<ListViewItem, string> key = row => row.SubItems[sortColumn].Text;
+            var sorted = descending ? matches.OrderByDescending(key, comparer) : matches.OrderBy(key, comparer);
             list.BeginUpdate();
-            list.Items.Clear();
-            foreach (var row in rows)
-                if (row.Text.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) list.Items.Add(row);
-            if (list.Items.Count != 0) list.Items[0].Focused = list.Items[0].Selected = true;
-            list.EndUpdate();
-            count.Text = search.AccessibleName + "   ·   Найдено " + list.Items.Count + " из " + rows.Count;
+            try
+            {
+                list.Items.Clear();
+                list.Items.AddRange(sorted.ToArray());
+            }
+            finally { list.EndUpdate(); }
+            if (list.Items.Count != 0)
+            {
+                var current = previous != null && previous.ListView == list ? previous : list.Items[0];
+                current.Focused = current.Selected = true;
+                current.EnsureVisible();
+            }
             Buttons();
         }
 
@@ -246,8 +282,7 @@ namespace IndexWord
 
         void Buttons()
         {
-            insert.Enabled = edit.Enabled = Selected != null;
-            if (edit.Enabled) edit.Text = list.SelectedItems[0].Text.Length == 0 ? "Задать тег…" : "Изменить тег…";
+            insert.Enabled = Selected != null;
         }
 
         void DoubleClickNumber(Word.Selection selection, ref bool cancel)

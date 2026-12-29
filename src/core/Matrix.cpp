@@ -184,10 +184,9 @@ bool Formula::ReplaceMatrix(const MatrixRange& range, const MatrixSpec& spec, in
             if (fromRow >= 0 && fromCol >= 0) {
                 const int start = range.starts[source], end = range.starts[source + 1] - 1;
                 value.append(Text(), start, end - start);
-                marks.insert(marks.end(), Data().marks.begin() + start, Data().marks.begin() + end);
-            }
+                marks.insert(marks.end(), Data().marks.begin() + start, Data().marks.begin() + end + 1);
+            } else marks.emplace_back();
             value += separator;
-            marks.emplace_back();
         }
     }
     value.back() = close;

@@ -7,6 +7,12 @@
 int MtefTests()
 {
     using namespace Mtef;
+    for (double points : {12.0, 12.5, 14.0}) {
+        auto formula = Latex::Parse(L"x^2").data;
+        formula.profile.sizes[0] = {points, Unit::Pt};
+        const auto back = Read(Write(formula).bytes);
+        CHECK(back.error.empty() && back.data.profile.Full() == points);
+    }
     for (auto sample : {LR"(x=\frac{a+b}{c^2})",LR"(\sum_{i=1}^{n}{x_i})",
                         LR"(\int_0^1{\sqrt[3]{x}})",LR"(\left(\alpha+\beta\right))",
                         LR"(\begin{matrix}x&y\\1&2\end{matrix})", LR"(a+b\\c+d)"}) {
@@ -23,6 +29,14 @@ int MtefTests()
     Bytes sample{5,1,0,7,9,'D','S','M','T','7',0,0,10,1,0,2,4,134,0xB1,3,'a',
                  3,0,28,0,0,1,1,11,1,0,2,0,136,'2',0,0,0,0,0};
     CHECK(Read(sample).data.text == L"α\2" L"2\3");
+    CHECK(Read(sample).data.marks.front().style == Style::Math);
+    Bytes faces{5,1,0,7,9,0,0,10,1,0,2,0,130,'*',0,2,0,134,'=',0,2,0,129,'+',0,
+                2,0,135,'f',0,2,0,130,'s',0,0,0};
+    const auto mixed = Read(faces);
+    CHECK(mixed.error.empty() && mixed.data.text == L"*=+fs");
+    CHECK(mixed.data.marks[0].style == Style::Math && mixed.data.marks[1].style == Style::Math);
+    CHECK(mixed.data.marks[2].style == Style::Text && mixed.data.marks[3].style == Style::Vector &&
+          mixed.data.marks[4].style == Style::Function);
     sample[23] = 87;
     const auto unsupported = Read(sample);
     CHECK(unsupported.data.text.empty() && unsupported.error.find(L"87") != std::wstring::npos);

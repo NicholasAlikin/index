@@ -178,7 +178,7 @@ namespace IndexWord
                     image = part["binaryData", Package];
             }
             if (binary == null || image == null || binary.InnerText.Length > 6 * 1024 * 1024)
-                throw new InvalidOperationException("Не удалось прочитать встроенную формулу или её изображение.");
+                throw new InvalidOperationException("Не удалось прочитать встроенную формулу или ее изображение.");
 
             var result = converter.Convert(Convert.FromBase64String(binary.InnerText));
             binary.InnerText = Convert.ToBase64String(result.Storage);
@@ -260,13 +260,20 @@ namespace IndexWord
         internal static void Open(Word.Range range, bool toIndex)
         {
             if (range.InlineShapes.Count != 1) throw new InvalidOperationException("Выделите одну формулу в основном тексте.");
+            var shape = range.InlineShapes[1];
+            if (Is(shape, toIndex ? Index : MathType))
+            {
+                shape.Select();
+                shape.OLEFormat.DoVerb(0);
+                return;
+            }
             Word.InlineShape result;
             var undo = range.Application.UndoRecord;
             undo.StartCustomRecord(toIndex ? "MathType → index" : "index → MathType");
             try
             {
                 using (var converter = new Converter(toIndex))
-                    result = Replace(range.InlineShapes[1], toIndex, converter);
+                    result = Replace(shape, toIndex, converter);
             }
             finally { undo.EndCustomRecord(); }
             result.Select();
@@ -303,7 +310,7 @@ namespace IndexWord
                 throw new InvalidOperationException("Сначала сохраните исходный документ как локальный DOCX.");
             if (!destination.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Выберите имя с расширением .docx.");
-            if (File.Exists(destination)) throw new InvalidOperationException("Выберите новое имя копии. Существующий файл сохранён.");
+            if (File.Exists(destination)) throw new InvalidOperationException("Выберите новое имя копии. Существующий файл сохранен.");
             string temp = Path.Combine(Path.GetDirectoryName(destination), "index-" + Guid.NewGuid().ToString("N") + ".docx");
             int count = 0;
             if (source.TrackRevisions || source.ProtectionType != Word.WdProtectionType.wdNoProtection)

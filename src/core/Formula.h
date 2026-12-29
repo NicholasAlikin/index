@@ -12,12 +12,14 @@ struct FormulaData {
     std::wstring text;
     std::vector<Mark> marks;
     Profile profile = Profile::Factory();
+    RowAlign alignment = RowAlign::Left;
+    RowAlign AlignmentAt(size_t end) const { return end == text.size() ? alignment : marks[end].alignment; }
     bool operator==(const FormulaData&) const = default;
     // At most 37 words per character with a custom face and size, plus
     // three words per field delimiter, at most four additional words per
     // matrix cell (dimensions, flags, packed rules), and the profile length.
     static constexpr int maxLength = 1024, maxUnits = 3 * maxLength;
-    static constexpr int maxMetadata = 1 + Profile::maxLength + maxLength * (37 + 2 * 3 + 4);
+    static constexpr int maxMetadata = 3 + Profile::maxLength + maxLength * (37 + 2 * 3 + 4);
     static_assert(maxMetadata <= 65535);
     static constexpr int maxContents = 5 + maxUnits + maxMetadata;
     std::wstring Contents() const;
@@ -36,7 +38,9 @@ public:
     static bool Opens(wchar_t c) { return c == sub || c == sup || Tpl::Reserved(c); }
     static bool Token(wchar_t c) { return c < L' ' || Tpl::Reserved(c); }
     static std::vector<int> Levels(std::wstring_view text);
-    bool Wrap(wchar_t kind);
+    bool Wrap(wchar_t kind, FenceAlign mode = FenceAlign::Symmetric);
+    std::vector<int> SelectedFences() const;
+    void AlignFences(std::optional<FenceAlign> mode = {}); // no mode cycles each target
     bool InsertMatrix(const MatrixSpec& spec);
     std::optional<MatrixSpec> CurrentMatrix() const;
     bool MatrixWouldLoseData(const MatrixSpec& spec) const;
@@ -60,6 +64,8 @@ public:
 
     void Load(std::wstring text);
     void LoadData(FormulaData data);
+    RowAlign Alignment() const { return Data().AlignmentAt(FieldEnd(Selection().first)); }
+    void SetAlignment(RowAlign alignment);
     void SetProfile(const Profile& profile);
     Mark Current() const;
     void SetStyle(Style style, const FontStyle& custom = {});
@@ -86,7 +92,7 @@ private:
     struct MatrixRange;
     int MatrixStart() const;
     bool ReplaceMatrix(const MatrixRange& range, const MatrixSpec& spec, int row, int col);
-    bool WrapTemplate(wchar_t kind, int count, const MatrixMark& matrix);
+    bool WrapTemplate(wchar_t kind, int count, const MatrixMark& matrix, FenceAlign mode = FenceAlign::Symmetric);
     int FieldStart(int pos, bool line = false, bool whole = false) const;
     int FieldEnd(int pos, bool line = false, bool whole = false) const;
     int Next(int pos) const;

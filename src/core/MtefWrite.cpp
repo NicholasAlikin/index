@@ -25,6 +25,26 @@ class Writer {
         if (sample.size() > 84) sample = sample.substr(0,81) + L"…";
         problems += L"\n• " + std::wstring(reason) + L" «" + sample + L"»";
     }
+    void sizePreferences()
+    {
+        // EQN_PREFS dimensions are packed high nibble first, across entries.
+        byte(18); byte(0); byte(Profile::sizeCount);
+        int high = -1;
+        auto nibble = [&](int n) {
+            if (high < 0) high = n;
+            else { byte(high * 16 + n); high = -1; }
+        };
+        for (const auto& size : data.profile.sizes) {
+            const bool percent = size.unit == Unit::Percent;
+            nibble(percent ? 4 : 2);
+            for (auto c : Decimal(percent ? size.value : size.Points(0)))
+                nibble(c == L'.' ? 10 : c - L'0');
+            nibble(15);
+        }
+        if (high >= 0) nibble(0);
+        byte(0); // spacing
+        byte(0); // styles
+    }
     void size(int level, const Mark& mark = {})
     {
         const auto fontSize = mark.size == SizeKind::Auto ? LevelSize(level) : mark.size;
@@ -84,7 +104,7 @@ class Writer {
         byte(1); byte(0);
         const size_t split = end(r.begin,r.end,true);
         if (split != r.end) {
-            byte(4); byte(0); byte(1); byte(0);
+            byte(4); byte(0); byte(1 + int(data.AlignmentAt(r.end))); byte(0);
             for (size_t i = r.begin; ; ) {
                 const auto next = end(i,r.end,true);
                 line({i,next},level);
@@ -165,11 +185,12 @@ public:
     explicit Writer(const FormulaData& value) : data(value), resolved(ResolveStyles(data.text,data.marks)) {}
     Export run()
     {
+        sizePreferences();
         size(0);
         line({0,data.text.size()},0);
         byte(0);
         if (count) {
-            if (count > 5) problems += L"\n… ещё " + std::to_wstring(count-5);
+            if (count > 5) problems += L"\n… еще " + std::to_wstring(count-5);
             return {{}, L"Нельзя передать в MathType следующие фрагменты." + problems};
         }
         return {std::move(bytes),{}};
@@ -179,7 +200,7 @@ public:
 
 Export Write(const FormulaData& data)
 {
-    if (!data.Valid() || data.text.empty()) return {{},L"Пустая или повреждённая формула index."};
+    if (!data.Valid() || data.text.empty()) return {{},L"Пустая или поврежденная формула index."};
     return Writer(data).run();
 }
 }

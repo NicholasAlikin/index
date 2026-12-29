@@ -68,7 +68,13 @@ function Find-RibbonItem($parent, [string]$name) {
 function Open-IndexTab {
     $frame = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]$doc.ActiveWindow.Hwnd)
     if ($frame.Current.ProcessId -ne $wordId) { throw 'Wrong Word window.' }
-    $tab = Find-RibbonItem $frame 'index'
+    $condition = [Windows.Automation.AndCondition]::new(
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'index'),
+        [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [Windows.Automation.ControlType]::TabItem))
+    $tabs = $frame.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
+    if ($tabs.Count -ne 1) { throw "Expected one index tab, found $($tabs.Count)." }
+    $tab = $tabs[0]
     $tab.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Start-Sleep -Milliseconds 250
     return $frame
@@ -191,7 +197,7 @@ public static class NumberMouse {
         EnumChildWindows(form,(w,d) => {
             var name=new StringBuilder(256);
             GetClassName(w,name,256);
-            if (!name.ToString().Contains("."+kind+".") || !IsWindowVisible(w)) return true;
+            if (name.ToString().IndexOf("."+kind+".",StringComparison.OrdinalIgnoreCase)<0 || !IsWindowVisible(w)) return true;
             IntPtr result;
             if (caption.Length>0) {
                 SendMessageTimeout(w,13,256,name,2,1000,out result);
@@ -202,6 +208,17 @@ public static class NumberMouse {
         },IntPtr.Zero);
         if (found==IntPtr.Zero) throw new Exception("No " + kind + " " + caption);
         return found;
+    }
+    [DllImport("user32")] static extern IntPtr SendMessage(IntPtr w,int msg,int a,int b);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr w,[Out] int[] rect);
+    public static void EditFirstTag(IntPtr form) {
+        IntPtr list = Control(form,"SysListView32","");
+        var header = SendMessage(list,0x101f,0,0);
+        var rect = new int[4];
+        if (!GetWindowRect(header,rect) || SendMessage(header,0x1200,0,0).ToInt32()!=3)
+            throw new Exception("Expected three picker columns");
+        int pos = 35 + ((rect[3]-rect[1]+7)<<16);
+        foreach (int msg in new[]{513,514,515,514}) PostMessage(list,msg,msg==514?0:1,pos);
     }
     public static void Push(IntPtr form,string caption) { PostMessage(Control(form,"BUTTON",caption),245,0,0); }
     delegate bool Visit(IntPtr w,IntPtr data);
@@ -245,6 +262,16 @@ public static class NumberMouse {
     $word.Selection.TypeParagraph()
     Invoke-Equation right 'x=1'
     $word.Selection.TypeParagraph()
+    Invoke-NumberButton 'Вставить ссылку…'
+    $pickerForm = Get-TestPrompt 'Ссылка на формулу — index'
+    [NumberMouse]::EditFirstTag($pickerForm)
+    Set-TestTag 'eq:первый' 'Enter'
+    [NumberMouse]::EditFirstTag($pickerForm)
+    Set-TestTag 'eq:новый' 'Enter'
+    if (!@($doc.Variables | Where-Object Value -eq 'eq:новый').Count -or
+        @($doc.Variables | Where-Object Name -eq 'IndexEquationTags').Count) { throw 'Tag edit changed mode or failed.' }
+    [NumberMouse]::Push($pickerForm,'Отмена')
+    Start-Sleep -Milliseconds 300
     Invoke-NumberButton 'Теги'
     if (!@($doc.Variables | Where-Object Name -eq 'IndexEquationTags').Count) { throw 'Tag switch failed.' }
     Write-Host "Tags enabled. Frame $frame"

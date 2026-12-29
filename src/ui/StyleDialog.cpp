@@ -1,6 +1,7 @@
 #include "StyleDialog.h"
 #include "res/resource.h"
 #include <afxdlgs.h>
+#include <afxcmn.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -8,6 +9,113 @@
 
 namespace {
 constexpr auto settingsKey = L"Software\\index";
+constexpr auto fenceValue = L"FenceAlignment";
+
+class FenceDialog final : public CDialog {
+public:
+    FenceDialog(FormulaEdit& parent, Formula& formula)
+        : CDialog(IDD_FENCE_ALIGN, &parent), formula_(formula) {}
+
+private:
+    Formula& formula_;
+    const FenceAlign initial_ = NewFenceAlignment();
+    CToolTipCtrl tips_;
+
+    BOOL PreTranslateMessage(MSG* msg) override
+    {
+        if (tips_.GetSafeHwnd()) tips_.RelayEvent(msg);
+        return CDialog::PreTranslateMessage(msg);
+    }
+
+    BOOL OnInitDialog() override
+    {
+        CDialog::OnInitDialog();
+        static constexpr const wchar_t* hints[] = {
+            L"Скобки симметричны относительно оси формулы. Содержимое остаётся на месте.",
+            L"Скобки подстраиваются под верхний и нижний края содержимого. Содержимое остаётся на месте.",
+            L"Скобки вместе с содержимым центрируются по высоте относительно оси формулы."
+        };
+        if (tips_.Create(this, TTS_ALWAYSTIP | TTS_NOPREFIX)) {
+            tips_.SetMaxTipWidth(MulDiv(280, GetDpiForWindow(m_hWnd), 96));
+            for (int i = 0; i < 3; ++i) {
+                for (int base : {IDC_FENCE_SAMPLE, IDC_FENCE_SELECTED, IDC_FENCE_NEW})
+                    tips_.AddTool(GetDlgItem(base+i), hints[i]);
+            }
+            tips_.Activate(TRUE);
+        }
+        const auto targets = formula_.SelectedFences();
+        if (targets.empty()) {
+            for (int id = IDC_FENCE_LABEL; id < IDC_FENCE_NEW; ++id)
+                GetDlgItem(id)->EnableWindow(FALSE);
+        } else {
+            const auto& marks = formula_.Data().marks;
+            const auto mode = marks[targets.front()].fenceAlign;
+            if (std::all_of(targets.begin(), targets.end(), [&](int i) { return marks[i].fenceAlign == mode; }))
+                CheckRadioButton(IDC_FENCE_SELECTED, IDC_FENCE_SELECTED+2, IDC_FENCE_SELECTED+int(mode));
+        }
+        CheckRadioButton(IDC_FENCE_NEW, IDC_FENCE_NEW+2, IDC_FENCE_NEW+int(initial_));
+        return TRUE;
+    }
+
+    void OnOK() override
+    {
+        const DWORD next = GetCheckedRadioButton(IDC_FENCE_NEW, IDC_FENCE_NEW+2) - IDC_FENCE_NEW;
+        if (next != DWORD(initial_) &&
+            RegSetKeyValue(HKEY_CURRENT_USER, settingsKey, fenceValue, REG_DWORD, &next, sizeof(next)) != ERROR_SUCCESS) {
+            AfxMessageBox(L"Не удалось сохранить выравнивание новых скобок.", MB_ICONWARNING);
+            return;
+        }
+        const int checked = GetCheckedRadioButton(IDC_FENCE_SELECTED, IDC_FENCE_SELECTED+2);
+        if (checked) formula_.AlignFences(FenceAlign(checked - IDC_FENCE_SELECTED));
+        CDialog::OnOK();
+    }
+
+    afx_msg void OnDrawItem(int id, LPDRAWITEMSTRUCT item)
+    {
+        if (id < IDC_FENCE_SAMPLE || id > IDC_FENCE_SAMPLE+2) return CDialog::OnDrawItem(id, item);
+        auto* target = CDC::FromHandle(item->hDC);
+        const CRect r(item->rcItem);
+        // Draw cubic curves at high resolution, then filter down to the dialog DPI.
+        CDC buffer;
+        buffer.CreateCompatibleDC(target);
+        CBitmap bitmap;
+        bitmap.CreateCompatibleBitmap(target, 480, 600);
+        const int saved = buffer.SaveDC();
+        buffer.SelectObject(&bitmap);
+        buffer.FillSolidRect(0, 0, 480, 600, ::GetSysColor(COLOR_3DFACE));
+        buffer.SetViewportOrg(240, 300);
+        const auto mode = FenceAlign(id - IDC_FENCE_SAMPLE);
+        CPen pen(PS_SOLID, 9, ::GetSysColor(COLOR_BTNTEXT));
+        buffer.SelectObject(&pen);
+        buffer.MoveTo(-190, 0); buffer.LineTo(-125, 0);
+        buffer.MoveTo(125, 0); buffer.LineTo(190, 0);
+        const int bar = mode == FenceAlign::Center ? 50 : 0;
+        const int top = bar - 180, bottom = mode == FenceAlign::Symmetric ? 180 : bar + 80;
+        for (int s : {-1, 1}) {
+            POINT curve[] = {{48*s, top}, {83*s, top+15}, {90*s, top+43}, {90*s, top+80},
+                             {90*s, top+90}, {90*s, bottom-90}, {90*s, bottom-80},
+                             {90*s, bottom-43}, {83*s, bottom-15}, {48*s, bottom}};
+            buffer.PolyBezier(curve, 10);
+        }
+        buffer.MoveTo(-60, bar); buffer.LineTo(60, bar);
+        const auto fill = ::GetSysColor(COLOR_GRAYTEXT);
+        buffer.FillSolidRect(-44, bar-158, 88, 136, fill);
+        buffer.FillSolidRect(-44, bar+22, 88, 36, fill);
+        buffer.SetViewportOrg(0, 0);
+        const int state = target->SaveDC();
+        target->SetStretchBltMode(HALFTONE);
+        target->SetBrushOrg(0, 0);
+        target->StretchBlt(r.left, r.top, r.Width(), r.Height(), &buffer, 0, 0, 480, 600, SRCCOPY);
+        target->RestoreDC(state);
+        buffer.RestoreDC(saved);
+    }
+    DECLARE_MESSAGE_MAP()
+};
+
+BEGIN_MESSAGE_MAP(FenceDialog, CDialog)
+    ON_WM_DRAWITEM()
+END_MESSAGE_MAP()
+
 constexpr const wchar_t* keyboardValues[] = {L"TextKeyboard", L"MathKeyboard"};
 
 DWORD keyboard(int index)
@@ -405,6 +513,19 @@ private:
 BEGIN_MESSAGE_MAP(ProfileDialog, FontDialog)
     ON_WM_DRAWITEM()
 END_MESSAGE_MAP()
+}
+
+FenceAlign NewFenceAlignment()
+{
+    DWORD mode = 0, bytes = sizeof(mode);
+    if (RegGetValue(HKEY_CURRENT_USER, settingsKey, fenceValue, RRF_RT_REG_DWORD,
+                    nullptr, &mode, &bytes) != ERROR_SUCCESS || mode > 2) return FenceAlign::Symmetric;
+    return FenceAlign(mode);
+}
+
+void DefineFenceAlignment(FormulaEdit& edit, Formula& formula)
+{
+    FenceDialog(edit, formula).DoModal();
 }
 
 void DefineProfile(FormulaEdit& edit, Formula& formula, bool sizes)

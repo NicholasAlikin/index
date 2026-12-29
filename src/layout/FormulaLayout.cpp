@@ -1,12 +1,10 @@
 #include "FormulaLayout.h"
+#include "core/MathOperators.h"
 #include <algorithm>
 #include <cmath>
 
 namespace {
-constexpr std::wstring_view relations = L"=<>≤≥⩽⩾≠≈≡≅∼∝≪≫≺≻⊲⊳≃≊≜≙≐≲≳≮≯≰≱≢≉≇⊈⊉∋∌⊊⊋↦↕↑↓⇕⇑⇓↗↘↖↙⇄⇌⇋⇀↽⇁↼⟷⟵⟶⟺⟹⟸∈∉⊂⊃⊆⊇⊄⊥∥→←↔⇒⇐⇔"
-                                        L"⋮⋰⋱∤∣⤢⤡↪↩↣↢↠↞↝↭⇆⊢⊣⊨⊩⊅⥂⥄\uf084\uf085";
-constexpr std::wstring_view binary = L"+-−±∓×÷*∗⋅·∙•∧∨∩∪⊕⊗⊖⊘⊙⊎⊓⊔∘∖∔∸⊞⊟⊠⊡⊻⊼⊽†△○‡";
-constexpr std::wstring_view large = L"⋃⋂∑∏∐∫";
+using namespace MathOperators;
 constexpr std::wstring_view spaces = L" \u2003\u2004\u2005\u2009\u200a\u200b";
 constexpr std::wstring_view opening = L"([{⟨";
 constexpr std::wstring_view closing = L")]}⟩,;";
@@ -184,6 +182,7 @@ FormulaLayout::Bounds FormulaLayout::Measure(FontSource& fonts, const FormulaDat
     // At 150% MathType leaves about half an em between tall rows even
     // when the distance between their baselines already exceeds the step.
     const double clearance = std::max(0., step - levels_[level]);
+    const auto firstRow = rows_.size();
     Bounds bounds{}, previous{};
     double baseline = 0;
     for (;;) {
@@ -197,10 +196,21 @@ FormulaLayout::Bounds FormulaLayout::Measure(FontSource& fonts, const FormulaDat
         bounds.bottom = row.bottom;
         rows_.push_back({first, at, {0, box.top, 0, box.bottom}});
         x = (std::max)(x, right);
-        if (at == static_cast<int>(data.text.size()) || data.text[at] != L'\n') return bounds;
+        if (at == static_cast<int>(data.text.size()) || data.text[at] != L'\n') break;
         previous = box;
         ++at;
     }
+    const auto align = data.AlignmentAt(at);
+    if (align != RowAlign::Left) {
+        for (auto i = firstRow; i < rows_.size(); ++i) {
+            const auto& row = rows_[i];
+            if (stops_[row.first].field != field) continue;
+            const auto& last = stops_[row.last];
+            const double dx = (x - last.x - last.blank) * (align == RowAlign::Center ? .5 : 1.);
+            for (int j = row.first; j <= row.last; ++j) stops_[j].x += dx;
+        }
+    }
+    return bounds;
 }
 
 double FormulaLayout::ScriptOffset(const Profile& profile, double em, bool upper, Bounds box) const

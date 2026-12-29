@@ -5,7 +5,7 @@
       <tab id="IndexTab" label="index" insertAfterMso="TabView">
         <group id="IndexInsert" label="Вставка формул">
           <button id="inline" label="В строку" size="large" getImage="Icon" onAction="Run"
-                  supertip="Вставить формулу index в позицию курсора и открыть её в редакторе." />
+                  supertip="Вставить формулу index в позицию курсора и открыть ее в редакторе." />
           <button id="display" label="Отдельной строкой" size="large" getImage="Icon" onAction="Run"
                   supertip="Расположить формулу по центру отдельного абзаца." />
           <button id="right" label="Номер справа" size="large" getImage="Icon" onAction="Run"
@@ -17,7 +17,7 @@
           <button id="number" label="Вставить номер" getImage="Icon" onAction="Run"
                   supertip="Добавить в текст следующий номер формулы без вставки объекта." />
           <button id="reference" label="Вставить ссылку…" getImage="Icon" onAction="Run"
-                  supertip="Дважды щёлкните номер в документе или найдите формулу в списке. Ссылка появится в исходной позиции." />
+                  supertip="Дважды щелкните номер в документе или найдите формулу в списке. Ссылка появится в исходной позиции." />
           <menu id="breaks" label="Главы и разделы" getImage="Icon" itemSize="normal">
             <button id="chapter" label="Следующая глава" getImage="Icon" onAction="Run"
                     supertip="Перейти к новой главе index. Начать разделы и формулы с 1." />
@@ -33,19 +33,19 @@
                   supertip="Пересчитать номера index и ссылки на них в основном тексте документа." />
           <box id="referenceSwitch" boxStyle="horizontal">
             <button id="byNumber" label="Номера" showImage="false" onAction="Run"
-                    supertip="Искать по номеру. Существующие теги сохранятся." />
+                    supertip="Вставлять номера без запроса тега. Существующие теги сохранятся." />
             <button id="referenceMode" getLabel="ReferenceLabel" showLabel="false" getImage="Icon"
                     getScreentip="ReferenceLabel" onAction="Run"
-                    supertip="Переключить поиск по номерам и тегам для текущего документа." />
+                    supertip="Включить или отключить запрос тега при вставке номера." />
             <button id="byTag" label="Теги" showImage="false" onAction="Run"
-                    supertip="Назначать теги при вставке. Для правки щёлкните номер правой кнопкой мыши. Shift и правая кнопка откроют меню Word." />
+                    supertip="Назначать теги при вставке. Для правки щелкните номер правой кнопкой мыши. Shift и правая кнопка откроют меню Word." />
           </box>
         </group>
         <group id="IndexExchange" label="Обмен с MathType">
           <button id="toIndex" label="Открыть в index" showImage="false" onAction="Run"
-                  supertip="Преобразовать выделенную формулу MathType в объект index и открыть редактор. Преобразование можно отменить в Word." />
+                  supertip="Открыть выделенную формулу в index. Формула MathType сначала преобразуется в объект index. Преобразование можно отменить в Word." />
           <button id="toMathType" label="Открыть в MathType" showImage="false" onAction="Run"
-                  supertip="Преобразовать выделенную формулу index в объект MathType и открыть его. Номер и ссылки сохранятся." />
+                  supertip="Открыть выделенную формулу в MathType. Формула index сначала преобразуется в объект MathType с сохранением основного размера шрифта." />
           <menu id="saveCopy" label="Сохранить как" showImage="false"
                 supertip="Сохранить отдельный DOCX с формулами, простой нумерацией и ссылками index или MathType. Для экспорта в MathType требуется настольный MathType.">
             <button id="saveIndex" label="index" onAction="Run" />

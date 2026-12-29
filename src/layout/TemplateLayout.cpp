@@ -136,7 +136,7 @@ struct FormulaLayout::Template {
         Include(leftEdge + sign.Width(), top, top + sign.Height());
     }
 
-    void Fences(int pair);
+    void Fences(int pair, FenceAlign mode);
     void OperatorSign();
     void Radical();
     void Fraction();
@@ -150,15 +150,23 @@ struct FormulaLayout::Template {
     Sign Horizontal(wchar_t ch, double span) const { return Select(ch, em, span, true); }
 };
 
-void FormulaLayout::Template::Fences(int pair)
+void FormulaLayout::Template::Fences(int pair, FenceAlign mode)
 {
     for (int i = 0; i < count; ++i) CenterRows(i);
     const bool bra = kind == braKet;
     const wchar_t chars[] = {bra ? L'⟨' : left[pair], bra ? L'|' : L' ', bra ? L'⟩' : right[pair]};
     const auto a = slots[0].box, b = bra ? slots[1].box : a;
-    const double height = 2 * std::max(axis - std::min(a.top, b.top), std::max(a.bottom, b.bottom) - axis);
+    const double top = std::min(a.top, b.top), bottom = std::max(a.bottom, b.bottom);
+    const double middle = (top + bottom) / 2;
+    // Symmetric keeps both axes fixed. Fit moves only the delimiters.
+    // Center shifts the entire body, keeping bra-ket slots on one baseline.
+    const double height = mode == FenceAlign::Symmetric
+        ? 2 * std::max(axis - top, bottom - axis) : bottom - top;
+    const double center = mode == FenceAlign::Fit ? middle : axis;
+    const double offset = mode == FenceAlign::Center ? axis - middle : 0;
     Sign signs[3]{};
-    double common = 0;
+    // A shorter font variant must still clear both edges of the content.
+    double common = height + 2 * stroke;
     for (int i = 0; i < 3; ++i) {
         if (chars[i] == L' ') continue;
         // TeX delimiterfactor=901, delimitershortfall=5 TeX points.
@@ -173,11 +181,11 @@ void FormulaLayout::Template::Fences(int pair)
             if (sign.Height() > 0) sign.glyph.Resize(common / sign.Height());
             if (kind == fence + 4) {
                 // Absolute value bars keep a constant weight even for tall fields.
-                Line(width + stroke, axis - common / 2, width + 2 * stroke, axis + common / 2);
-            } else Draw(sign, width + stroke, axis - common / 2);
+                Line(width + stroke, center - common / 2, width + 2 * stroke, center + common / 2);
+            } else Draw(sign, width + stroke, center - common / 2);
             width += stroke;
         }
-        if (i < count) Place(i, width + pad, 0);
+        if (i < count) Place(i, width + pad, offset);
     }
 }
 
@@ -546,7 +554,7 @@ FormulaLayout::Bounds FormulaLayout::MeasureTemplate(FontSource& fonts, const Fo
 {
     Template t(*this, fonts, data, level, at, x);
     const auto kind = t.kind;
-    if (const int pair = FenceIndex(kind); pair >= 0 || kind == braKet) t.Fences(pair);
+    if (const int pair = FenceIndex(kind); pair >= 0 || kind == braKet) t.Fences(pair, data.marks[t.anchor].fenceAlign);
     else if (Operator(kind)) t.OperatorSign();
     else if (kind == root || kind == radical) t.Radical();
     else if (kind == fraction || kind == smallFraction || kind == stack) t.Fraction();

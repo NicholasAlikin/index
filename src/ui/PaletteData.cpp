@@ -1,4 +1,5 @@
 #include "PaletteData.h"
+#include "StyleDialog.h"
 #include <iterator>
 
 namespace Palette {
@@ -114,6 +115,7 @@ bool Insert(Formula& f, wchar_t code)
     if (MatrixCell(code)) return code < matrixRow && f.InsertMatrix(MatrixPreset(code));
     if (code == pairScript) return f.Script(Formula::sub, true);
     if (code == Formula::sup || code == Formula::sub) return f.Script(code);
+    if (IsFence(code)) return f.Wrap(code, NewFenceAlignment());
     if (Reserved(code)) return f.Wrap(code);
     return f.Insert({&code, 1});
 }

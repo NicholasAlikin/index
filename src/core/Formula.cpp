@@ -95,7 +95,8 @@ std::wstring FormulaData::Metadata() const
         const auto& m = marks[i];
         size_t end = i + 1;
         while (!m.matrix && end < marks.size() && marks[end] == m) ++end;
-        result += static_cast<wchar_t>(end - i);
+        // Runs have at most 3072 units. Pack both alignments above the 12-bit count.
+        result += static_cast<wchar_t>((end - i) | (int(m.fenceAlign) << 12) | (int(m.alignment) << 14));
         result += static_cast<wchar_t>(m.style);
         result += static_cast<wchar_t>(m.size);
         if (m.size == SizeKind::Other) result += static_cast<wchar_t>(m.hundredths);
@@ -106,6 +107,10 @@ std::wstring FormulaData::Metadata() const
         }
         if (m.matrix && m.matrix->Valid()) WriteMatrix(result, *m.matrix);
         i = end;
+    }
+    if (alignment != RowAlign::Left) {
+        result += L'\0'; // zero-length run introduces the root alignment
+        result += static_cast<wchar_t>(alignment);
     }
     return result;
 }
@@ -119,12 +124,19 @@ bool FormulaData::ReadMetadata(std::wstring_view meta)
     if (!parsed) return false;
     meta.remove_prefix(n + 1);
     std::vector<Mark> values;
+    RowAlign root = RowAlign::Left;
     while (!meta.empty()) {
-        if (meta.size() < 3 || !meta[0] || meta[0] > text.size() - values.size() ||
+        if (meta.size() == 2 && !meta[0] && (meta[1] == 1 || meta[1] == 2)) {
+            root = static_cast<RowAlign>(meta[1]);
+            break;
+        }
+        const size_t count = meta[0] & 0xfff;
+        if (meta.size() < 3 || !count || count > text.size() - values.size() ||
             meta[1] >= static_cast<int>(Style::Mixed) || meta[2] >= static_cast<int>(SizeKind::Mixed))
             return false;
-        const auto count = meta[0];
         Mark m;
+        m.fenceAlign = static_cast<FenceAlign>((meta[0] >> 12) & 3);
+        m.alignment = static_cast<RowAlign>(meta[0] >> 14);
         m.style = static_cast<Style>(meta[1]);
         m.size = static_cast<SizeKind>(meta[2]);
         meta.remove_prefix(3);
@@ -144,6 +156,7 @@ bool FormulaData::ReadMetadata(std::wstring_view meta)
         values.insert(values.end(), count, m);
     }
     if (values.size() != text.size() || !Formula::Valid(text, true, values)) return false;
+    alignment = root;
     profile = std::move(*parsed);
     marks = std::move(values);
     return true;
@@ -151,7 +164,7 @@ bool FormulaData::ReadMetadata(std::wstring_view meta)
 
 bool FormulaData::Valid() const
 {
-    return text.size() == marks.size() && Formula::Valid(text, true, marks);
+    return alignment >= RowAlign::Left && alignment <= RowAlign::Right && text.size() == marks.size() && Formula::Valid(text, true, marks);
 }
 
 bool Formula::Valid(std::wstring_view text, bool structured, std::span<const Mark> marks)
@@ -161,8 +174,20 @@ bool Formula::Valid(std::wstring_view text, bool structured, std::span<const Mar
     int remaining[maxDepth + 1]{};
     for (size_t i = 0; i < text.size(); ++i) {
         const auto c = text[i];
-        if (!marks.empty() && c != Tpl::matrix && (marks[i].matrix || (Token(c) && marks[i] != Mark{})))
-            return false;
+        if (!marks.empty()) {
+            const auto mode = marks[i].fenceAlign;
+            if (mode < FenceAlign::Symmetric || mode > FenceAlign::Center ||
+                (mode != FenceAlign::Symmetric && !Tpl::IsFence(c))) return false;
+            const auto align = marks[i].alignment;
+            if (align < RowAlign::Left || align > RowAlign::Right ||
+                (align != RowAlign::Left && c != separator && c != close)) return false;
+            if (c != Tpl::matrix && Token(c)) {
+                Mark expected;
+                expected.fenceAlign = mode;
+                expected.alignment = align;
+                if (marks[i] != expected) return false;
+            } else if (c != Tpl::matrix && marks[i].matrix) return false;
+        }
         if (structured && Opens(c)) {
             if (++depth > maxDepth || ++fields > maxLength) return false;
             int slots = Tpl::Reserved(c) ? Tpl::Fields(c) : 1;
@@ -277,6 +302,15 @@ void Formula::Remember()
 {
     if (undo_.size() == 100) undo_.erase(undo_.begin());
     undo_.push_back(state_);
+}
+
+void Formula::SetAlignment(RowAlign alignment)
+{
+    const int end = FieldEnd(Selection().first);
+    if (Data().AlignmentAt(end) == alignment) return;
+    Remember();
+    if (end == Size()) state_.data.alignment = alignment;
+    else state_.data.marks[end].alignment = alignment;
 }
 
 void Formula::SetProfile(const Profile& profile)
@@ -541,7 +575,7 @@ bool Formula::Insert(std::wstring_view text)
 FormulaData Formula::Fragment() const
 {
     const auto [a, b] = Selection();
-    return {Text().substr(a, b - a), {Data().marks.begin() + a, Data().marks.begin() + b}, Data().profile};
+    return {Text().substr(a, b - a), {Data().marks.begin() + a, Data().marks.begin() + b}, Data().profile, Alignment()};
 }
 
 bool Formula::CanMoveSelection(int target) const
@@ -583,12 +617,54 @@ bool Formula::Paste(const FormulaData& fragment)
 {
     if (!fragment.Valid()) return false;
     const auto [first, last] = Selection();
-    return Replace(first, last, fragment.text, first + static_cast<int>(fragment.text.size()), fragment.marks);
+    const bool whole = first == FieldStart(first) && last == FieldEnd(first);
+    const int end = first + static_cast<int>(fragment.text.size());
+    if (!Replace(first, last, fragment.text, end, fragment.marks)) return false;
+    if (whole && fragment.text.find(L'\n') != std::wstring::npos) {
+        if (end == Size()) state_.data.alignment = fragment.alignment;
+        else state_.data.marks[end].alignment = fragment.alignment;
+    }
+    return true;
 }
 
-bool Formula::Wrap(wchar_t kind)
+std::vector<int> Formula::SelectedFences() const
 {
-    return WrapTemplate(kind, Tpl::Fields(kind), {});
+    const auto [first, last] = Selection();
+    std::vector<int> targets;
+    // Selection() expands partial objects to whole templates.
+    for (int i = first; i < last; ++i)
+        if (Tpl::IsFence(Text()[i])) targets.push_back(i);
+    if (!targets.empty()) return targets;
+
+    // Inside a slot, skip completed siblings and climb to the nearest fence.
+    int depth = 0;
+    for (int i = first - 1; i >= 0; --i) {
+        const auto c = Text()[i];
+        if (c == close) ++depth;
+        else if (Opens(c)) {
+            if (depth) --depth;
+            else if (Tpl::IsFence(c)) return {i};
+        }
+    }
+    return {};
+}
+
+void Formula::AlignFences(std::optional<FenceAlign> mode)
+{
+    bool changed = false;
+    for (int i : SelectedFences()) {
+        auto& current = state_.data.marks[i].fenceAlign;
+        const auto next = mode.value_or(FenceAlign((int(current) + 1) % 3));
+        if (current == next) continue;
+        if (!changed) Remember();
+        current = next;
+        changed = true;
+    }
+}
+
+bool Formula::Wrap(wchar_t kind, FenceAlign mode)
+{
+    return WrapTemplate(kind, Tpl::Fields(kind), {}, mode);
 }
 
 bool Formula::InsertMatrix(const MatrixSpec& spec)
@@ -596,7 +672,7 @@ bool Formula::InsertMatrix(const MatrixSpec& spec)
     return spec.Valid() && WrapTemplate(Tpl::matrix, spec.rows * spec.cols, spec);
 }
 
-bool Formula::WrapTemplate(wchar_t kind, int count, const MatrixMark& matrix)
+bool Formula::WrapTemplate(wchar_t kind, int count, const MatrixMark& matrix, FenceAlign mode)
 {
     if (!count) return false;
     const auto [first, last] = Selection();
@@ -606,7 +682,9 @@ bool Formula::WrapTemplate(wchar_t kind, int count, const MatrixMark& matrix)
     value += close;
     std::vector<Mark> marks(value.size());
     marks.front().matrix = matrix;
+    if (Tpl::IsFence(kind)) marks.front().fenceAlign = mode;
     std::copy(Data().marks.begin()+first, Data().marks.begin()+last, marks.begin()+1);
+    if (Text().find(L'\n', first) < size_t(last)) marks[last-first+1].alignment = Alignment();
     if (!Replace(first, last, value, last+1, marks)) return false;
     state_.input = {};
     return true;
@@ -625,6 +703,7 @@ bool Formula::Script(wchar_t kind, bool both)
     }
     std::vector<Mark> marks(field.size());
     std::copy(Data().marks.begin() + first, Data().marks.begin() + last, marks.begin() + 1);
+    if (Text().find(L'\n', first) < size_t(last)) marks[last-first+1].alignment = Alignment();
     if (!Replace(first, last, field, last + 1, marks)) return false;
     state_.input = {};
     return true;

@@ -351,13 +351,14 @@ void FormulaEdit::Paste()
         if (!formula_->Paste(fragment)) ::MessageBeep(MB_ICONWARNING);
         return;
     }
-    const auto text = readText();
-    ::CloseClipboard();
     Mtef::Import mt;
-    if (ReadMathType(mt)) {
+    const bool object = ReadWordObject(mt);
+    const auto text = object ? std::wstring{} : readText();
+    ::CloseClipboard();
+    if (object || ReadMathType(mt)) {
         if (mt.error.empty() && !formula_->Paste(mt.data))
             mt.error = L"При вставке будет превышена допустимая длина или глубина формулы.";
-        if (!mt.error.empty()) MessageBox(mt.error.c_str(),L"MathType → index",MB_ICONWARNING);
+        if (!mt.error.empty()) MessageBox(mt.error.c_str(),L"Вставка формулы",MB_ICONWARNING);
         return;
     }
     std::wstring normalized;

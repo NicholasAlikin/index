@@ -1,6 +1,7 @@
 #include "FormulaDoc.h"
 #include "Clipboard.h"
 #include "Exchange.h"
+#include "Registration.h"
 #include <memory>
 
 CLIPFORMAT FragmentFormat()
@@ -16,6 +17,12 @@ CLIPFORMAT MathTypeFormat()
 }
 
 namespace {
+CLIPFORMAT WordObjectFormat()
+{
+    static const auto format = CLIPFORMAT(::RegisterClipboardFormat(L"Embedded Object"));
+    return format;
+}
+
 CLIPFORMAT EmbeddedFormat()
 {
     static const auto format = CLIPFORMAT(::RegisterClipboardFormat(L"Embed Source"));
@@ -91,9 +98,45 @@ void CacheMathType(COleDataSource& source, const Mtef::Bytes& bytes)
     if (!bytes.empty()) Cache(source,MathTypeFormat(),bytes.data(),bytes.size());
 }
 
+bool ReadWordObject(Mtef::Import& result)
+{
+    return IsClipboardFormatAvailable(WordObjectFormat()) &&
+           Exchange::ReadObject(GetClipboardData(WordObjectFormat()),result);
+}
+
+// Keep Word's delayed formats and ownership, including the original OLE object.
+bool SupplyMathType()
+{
+    if (!IsClipboardFormatAvailable(WordObjectFormat()) || IsClipboardFormatAvailable(MathTypeFormat())) return true;
+    if (!OpenClipboard(nullptr)) return false;
+    struct Close { ~Close() { CloseClipboard(); } } close;
+    if (IsClipboardFormatAvailable(MathTypeFormat()) || !IsClipboardFormatAvailable(WordObjectFormat())) return true;
+    const auto descriptor = GetClipboardData(RegisterClipboardFormat(L"Object Descriptor"));
+    if (!descriptor || GlobalSize(descriptor) < sizeof(OBJECTDESCRIPTOR)) return true;
+    auto info = static_cast<const OBJECTDESCRIPTOR*>(GlobalLock(descriptor));
+    if (!info) return true;
+    const bool index = info->clsid == formulaClass;
+    GlobalUnlock(descriptor);
+    if (!index) return true;
+    Mtef::Import object;
+    if (!Exchange::ReadObject(GetClipboardData(WordObjectFormat()),object,true) || !object.error.empty()) return true;
+    const auto ef = Mtef::Write(object.data);
+    if (ef.bytes.empty()) return true;
+    auto memory = GlobalAlloc(GMEM_MOVEABLE,ef.bytes.size());
+    if (!memory) return true;
+    if (auto ptr = GlobalLock(memory)) {
+        memcpy(ptr,ef.bytes.data(),ef.bytes.size());
+        GlobalUnlock(memory);
+        if (SetClipboardData(MathTypeFormat(),memory)) return true;
+    }
+    GlobalFree(memory);
+    return true;
+}
+
 bool CanPasteFormula()
 {
-    return ::IsClipboardFormatAvailable(CF_UNICODETEXT) || ::IsClipboardFormatAvailable(FragmentFormat()) ||
+    return ::IsClipboardFormatAvailable(WordObjectFormat()) || ::IsClipboardFormatAvailable(CF_UNICODETEXT) ||
+           ::IsClipboardFormatAvailable(FragmentFormat()) ||
            ::IsClipboardFormatAvailable(MathTypeFormat()) || ::IsClipboardFormatAvailable(EmbeddedFormat()) ||
            ::IsClipboardFormatAvailable(CF_METAFILEPICT);
 }

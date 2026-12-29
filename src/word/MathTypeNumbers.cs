@@ -23,7 +23,7 @@ namespace IndexWord
         static InvalidOperationException Unsupported()
         {
             return new InvalidOperationException("Для MathType выберите единый формат (1), [1] или 1 " +
-                "без глав, разделов, сбросов счётчика и заблокированных полей.");
+                "без глав, разделов, сбросов счетчика и заблокированных полей.");
         }
 
         static string Instructions(Word.Field field)
