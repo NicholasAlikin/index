@@ -252,7 +252,11 @@ namespace IndexWord
                 throw new InvalidOperationException("Установите курсор в основном тексте документа.");
             Word.Document doc = range.Document;
             var owner = OwnerOf(app);
-            if (id == "journal") { MathTypeExchange.Export(doc, owner); return; }
+            if (id == "saveIndex" || id == "saveMathType")
+            {
+                MathTypeExchange.Export(doc, owner, id == "saveIndex");
+                return;
+            }
             if (id == "toIndex" || id == "toMathType")
             {
                 MathTypeExchange.Open(range, id == "toIndex");

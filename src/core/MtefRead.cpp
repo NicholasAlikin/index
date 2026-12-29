@@ -153,10 +153,13 @@ class Reader {
             case Matrix: {
                 MatrixSpec spec;
                 byte();
-                spec.horizontal = MatrixSpec::Horizontal(byte()-1);
+                const int horizontal = byte();
+                // With one row each cell spans its column, so alignment is immaterial.
+                spec.horizontal = MatrixSpec::Horizontal(horizontal-1);
                 spec.vertical = MatrixSpec::Vertical(byte());
                 spec.rows = byte();
                 spec.cols = byte();
+                if (!horizontal && spec.rows == 1) spec.horizontal = MatrixSpec::Horizontal::Left;
                 if (!spec.Valid()) fail(L"Размер или выравнивание матрицы недоступны в index");
                 partitions(spec.rowLines,spec.rows);
                 partitions(spec.colLines,spec.cols);
@@ -261,7 +264,9 @@ class Reader {
             const auto t = Describe(c);
             if (t.selector != n.id) return false;
             // Limit placement is immaterial when no limit is present.
-            const int mask = Operator(c) && Fields(c) == 1 ? ~0x40 : ~0;
+            int mask = Operator(c) && Fields(c) == 1 ? ~0x40 : ~0;
+            // Only the single integral has separate fixed and expanding forms.
+            if (n.id == 15 && (n.variation & 15) > 1) mask &= ~0x100;
             if ((t.variation & mask) != (n.variation & mask)) return false;
             if (n.id == 22 && t.glyphs != glyphs) return false;
             if (lines.size() > t.slots.size()) return false;

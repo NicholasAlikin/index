@@ -65,6 +65,7 @@ try {
         [IndexWord.MathTypeNumbersSmoke]::Verify($doc, $pattern)
         $doc.ExportAsFixedFormat([IO.Path]::ChangeExtension($path, '.pdf'), 17)
         if ($Ribbon) { Test-MathTypeInsert }
+        [IndexWord.MathTypeNumbersSmoke]::Import($doc, $pattern, [bool]$Ribbon)
         $doc.Close(0)
         $doc = $null
     }

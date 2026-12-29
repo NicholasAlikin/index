@@ -8,7 +8,7 @@ using Word = Microsoft.Office.Interop.Word;
 namespace IndexWord
 {
     // MathType 7 desktop uses Word fields, bookmarks and two document properties.
-    // Run only on the journal copy, after replacing the equation objects.
+    // Run only on the temporary copy, after replacing the equation objects.
     internal static class MathTypeNumbers
     {
         const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
@@ -53,7 +53,7 @@ namespace IndexWord
             return field;
         }
 
-        static void Initialise(Word.Document doc, string format)
+        static void ClearProperties(Word.Document doc)
         {
             dynamic properties = doc.CustomDocumentProperties;
             for (int i = properties.Count; i > 0; --i)
@@ -61,6 +61,12 @@ namespace IndexWord
                 dynamic property = properties[i];
                 if (property.Name == FormatProperty || property.Name == SectionStyle) property.Delete();
             }
+        }
+
+        static void Initialise(Word.Document doc, string format)
+        {
+            ClearProperties(doc);
+            dynamic properties = doc.CustomDocumentProperties;
             properties.Add(SectionStyle, false, Office.MsoDocProperties.msoPropertyTypeString, "1");
             properties.Add(FormatProperty, false, Office.MsoDocProperties.msoPropertyTypeString, format);
 
@@ -104,6 +110,121 @@ namespace IndexWord
                     String.Equals(shape.OLEFormat.ProgID, "Equation.DSMT4", StringComparison.OrdinalIgnoreCase))
                     return true;
             return false;
+        }
+
+        static InvalidOperationException InvalidImport()
+        {
+            return new InvalidOperationException("Для переноса в index нужны сквозные номера MathType одного вида " +
+                "с номером формулы или с главой, разделом и номером через точку. Проверьте блокировки и ссылки.");
+        }
+
+        // Word exposes the nested SEQ and REF fields separately as well.
+        static string Normalise(Word.Field field)
+        {
+            string code = Regex.Replace(Instructions(field), @"\x14[^\x15]*\x15", "}");
+            code = code.Replace('\x13', '{').Replace('\x15', '}');
+            return Regex.Replace(code, @"\s+|\\\*\s*MERGEFORMAT", "", Options);
+        }
+
+        // These buttons have no result separator. Result.End includes the next character.
+        static Word.Range ButtonRange(Word.Field field)
+        {
+            var code = field.Code;
+            code.SetRange(code.Start - 1, code.End + 1);
+            return code;
+        }
+
+        internal static bool Import(Word.Document doc, Action<string> progress = null)
+        {
+            if (progress != null) progress("Чтение полей MathType");
+            // Repeated initial resets to 1.1 do not split the sequence.
+            var markers = new List<Word.Field>();
+            var numbers = new List<Word.Field>();
+            var links = new List<KeyValuePair<Word.Field, string>>();
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var nested = new HashSet<int>();
+            string pattern = null;
+            bool mixed = false;
+            foreach (Word.Field field in doc.Fields)
+            {
+                if (field.Type == Word.WdFieldType.wdFieldSequence)
+                {
+                    if (MathType.IsMatch(field.Code.Text) && !nested.Contains(field.Code.Start)) throw InvalidImport();
+                    if (Counter.IsMatch(field.Code.Text)) mixed = true;
+                    continue;
+                }
+                if (field.Type != Word.WdFieldType.wdFieldMacroButton &&
+                    field.Type != Word.WdFieldType.wdFieldGoToButton) continue;
+                string code = Normalise(field);
+                if (!Regex.IsMatch(code, @"^(MACROBUTTONMT(PlaceRef|EditEquationSection)|GOTOBUTTONZEqnNum)", Options))
+                    continue;
+                if (field.Locked) throw InvalidImport();
+                foreach (Word.Field child in field.Code.Fields)
+                {
+                    if (child.Locked) throw InvalidImport();
+                    nested.Add(child.Code.Start);
+                }
+                // An empty navigation button has no displayed REF to replace.
+                if (Regex.IsMatch(code, @"^GOTOBUTTONZEqnNum\d+$", Options)) continue;
+                var link = Regex.Match(code, @"^GOTOBUTTON(ZEqnNum\d+)\{REF\1(?:\\\*Charformat)?(?:\\!)?\}$", Options);
+                if (link.Success)
+                {
+                    links.Add(new KeyValuePair<Word.Field, string>(field, link.Groups[1].Value));
+                    continue;
+                }
+                if (Regex.IsMatch(code, @"^MACROBUTTONMTEditEquationSection2[^{]*\{SEQMTEqn\\r\\h\}\{SEQMTSec\\r1\\h\}\{SEQMTChap\\r1\\h\}$", Options))
+                {
+                    if (numbers.Count != 0) return false;
+                    markers.Add(field);
+                    continue;
+                }
+                if (Regex.IsMatch(code, @"^MACROBUTTONMTEditEquationSection", Options)) return false;
+                var match = Regex.Match(code, @"^MACROBUTTONMTPlaceRef\{SEQMTEqn\\h\}([(\[]?)" +
+                    @"(?<prefix>\{SEQMTChap\\c(?:\\\*Arabic)?\}\.\{SEQMTSec\\c(?:\\\*Arabic)?\}\.)?" +
+                    @"\{SEQMTEqn\\c(?:\\\*Arabic)?\}([)\]]?)$", Options);
+                string brackets = match.Groups[1].Value + match.Groups[2].Value;
+                bool prefix = match.Groups["prefix"].Success;
+                string format = match.Groups[1].Value + (prefix ? "{c}.{s}.{n}" : "{n}") + match.Groups[2].Value;
+                if (!match.Success || (brackets != "()" && brackets != "[]" && brackets != "") ||
+                    (prefix && markers.Count == 0) ||
+                    (pattern != null && pattern != format)) throw InvalidImport();
+                pattern = format;
+                numbers.Add(field);
+            }
+            if (markers.Count == 0 && numbers.Count == 0 && links.Count == 0) return true;
+            if (mixed) throw InvalidImport();
+            if (progress != null) progress("Замена полей раздела MathType");
+            for (int i = markers.Count - 1; i >= 0; --i) markers[i].Delete();
+            if (progress != null) progress("Установка формата номеров");
+            if (pattern != null) Numbers.Format(doc.Content, pattern, 0);
+            int ordinal = 0;
+            foreach (var field in numbers)
+            {
+                if (progress != null) progress("Замена номера № " + (++ordinal));
+                var range = ButtonRange(field);
+                var bookmarks = new List<string>();
+                foreach (Word.Bookmark bookmark in range.Bookmarks)
+                    if (Regex.IsMatch(bookmark.Name, @"^(ZEqnNum\d+|IndexEqF?[0-9a-f]{32})$", Options))
+                        bookmarks.Add(bookmark.Name);
+                var number = Numbers.Insert(range);
+                foreach (string name in bookmarks) doc.Bookmarks.Add(name, Numbers.Whole(number));
+                foreach (string name in bookmarks)
+                    if (name.StartsWith("ZEqnNum", StringComparison.OrdinalIgnoreCase))
+                        names.Add(name, Numbers.Identity(number, true));
+            }
+            ordinal = 0;
+            foreach (var pair in links)
+            {
+                if (progress != null) progress("Замена ссылки № " + (++ordinal));
+                string name;
+                if (!names.TryGetValue(pair.Value, out name)) throw InvalidImport();
+                var range = ButtonRange(pair.Key);
+                range.Fields.Add(range, Word.WdFieldType.wdFieldEmpty, "REF " + name + @" \h", false);
+            }
+            if (progress != null) progress("Обновление номеров и ссылок");
+            ClearProperties(doc);
+            Numbers.Update(doc);
+            return true;
         }
 
         internal static void Convert(Word.Document doc)

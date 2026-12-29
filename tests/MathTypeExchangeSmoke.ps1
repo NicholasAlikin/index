@@ -35,12 +35,20 @@ try {
     $doc.Close(0)
     $hash = (Get-FileHash "$dir\source.docx").Hash
     $doc = $word.Documents.Open("$dir\source.docx",$false,$false,$false)
-    $count = $exchange.GetMethod('ExportCopy',$flags).Invoke($null,@($doc,"$dir\journal.docx"))
+    $count = $exchange.GetMethod('ExportCopy',$flags).Invoke($null,@($doc,"$dir\journal.docx",$false))
     if ($count -ne 1 -or $doc.InlineShapes.Item(1).OLEFormat.ProgID -ne 'Equation.index.1') { throw 'Source changed.' }
     $doc.Close(0)
     $doc = $null
     if ($hash -ne (Get-FileHash "$dir\source.docx").Hash) { throw 'Source file changed.' }
     $doc = $word.Documents.Open("$dir\journal.docx",$false,$false,$false)
+    $count = $exchange.GetMethod('ExportCopy',$flags).Invoke($null,@($doc,"$dir\index.docx",$true))
+    $copy = $word.Documents.Open("$dir\index.docx",$false,$false,$false)
+    try {
+        $links = @($copy.Fields | Where-Object Type -eq 3)
+        if ($count -ne 1 -or $copy.InlineShapes.Item(1).OLEFormat.ProgID -ne 'Equation.index.1' -or
+            $copy.Fields.Update() -or $links.Count -ne 1 -or $links[0].Result.Text -ne '(1)' -or
+            $links[0].Code.Text -notmatch 'IndexEq') { throw 'Broken index copy.' }
+    } finally { $copy.Close(0) }
     if ($doc.InlineShapes.Item(1).OLEFormat.ProgID -ne 'Equation.DSMT4' -or $doc.Fields.Update()) {
         throw 'Missing MathType equation or broken fields.'
     }

@@ -91,6 +91,23 @@ namespace IndexWord
             Verify(doc, pattern);
         }
 
+        public static void Import(object document, string pattern, bool inserted)
+        {
+            var doc = (Word.Document)document;
+            MathTypeNumbers.Import(doc);
+            Check(Numbers.List(doc).Count == (inserted ? 3 : 2) && Numbers.Pattern(doc) == pattern, "Missing index numbers");
+            Check(doc.Fields.Update() == 0, "Broken index references");
+            if (inserted)
+            {
+                string digits = new string(Visible(doc).Where(Char.IsDigit).ToArray());
+                Check(digits == "312323", Visible(doc));
+                return;
+            }
+            string expected = "See 2|1|2|1, 2|SEQ IndexEquation|".Replace("1", pattern.Replace("{n}", "1"))
+                .Replace("2", pattern.Replace("{n}", "2"));
+            Check(Visible(doc) == expected, Visible(doc));
+        }
+
         public static void CheckResults(object document, string pattern, string digits)
         {
             var doc = (Word.Document)document;

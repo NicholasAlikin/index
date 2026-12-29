@@ -46,8 +46,11 @@
                   supertip="Преобразовать выделенную формулу MathType в объект index и открыть редактор. Преобразование можно отменить в Word." />
           <button id="toMathType" label="Открыть в MathType" showImage="false" onAction="Run"
                   supertip="Преобразовать выделенную формулу index в объект MathType и открыть его. Номер и ссылки сохранятся." />
-          <button id="journal" label="Копия для журнала…" showImage="false" onAction="Run"
-                  supertip="Сохранить отдельный DOCX с формулами, простой нумерацией и ссылками MathType. Требуется настольный MathType." />
+          <menu id="saveCopy" label="Сохранить как" showImage="false"
+                supertip="Сохранить отдельный DOCX с формулами, простой нумерацией и ссылками index или MathType. Для экспорта в MathType требуется настольный MathType.">
+            <button id="saveIndex" label="index" onAction="Run" />
+            <button id="saveMathType" label="MathType" onAction="Run" />
+          </menu>
         </group>
         <group id="IndexKeys" label="Сочетания клавиш">
           <box id="shortcutSwitch" boxStyle="horizontal">

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 using System.Xml;
@@ -52,7 +53,8 @@ namespace IndexWord
         static XmlElement Only(XmlDocument xml, string name, string ns)
         {
             var elements = xml.GetElementsByTagName(name, ns);
-            if (elements.Count != 1) throw new InvalidOperationException("Выделите один встроенный объект формулы.");
+            if (elements.Count != 1) throw new InvalidOperationException(
+                String.Format("Word вернул некорректные данные формулы. Элементов {0} найдено {1}, ожидался один.", name, elements.Count));
             return (XmlElement)elements[0];
         }
 
@@ -94,10 +96,30 @@ namespace IndexWord
 
         // Work only with the selected shape's flat OPC fragment. Retain the
         // surrounding paragraph, its tabs, bookmarks, number and field codes.
-        static string ConvertXml(Word.InlineShape shape, bool toIndex)
+        static XmlDocument ObjectXml(Word.InlineShape shape)
         {
             var xml = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
             xml.LoadXml(shape.Range.WordOpenXML);
+            if (xml.GetElementsByTagName("OLEObject", Office).Count == 1 &&
+                xml.GetElementsByTagName("shape", Vml).Count == 1 &&
+                xml.GetElementsByTagName("object", WordXml).Count == 1) return xml;
+
+            // Ask Word to serialize the object outside its original paragraph.
+            var scratch = shape.Application.Documents.Add(Visible: false);
+            try
+            {
+                scratch.Range(0,0).FormattedText = shape.Range.FormattedText;
+                if (scratch.InlineShapes.Count != 1)
+                    throw new InvalidOperationException("Word не смог извлечь встроенную формулу.");
+                xml.LoadXml(scratch.InlineShapes[1].Range.WordOpenXML);
+                return xml;
+            }
+            finally { ((Word._Document)scratch).Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
+        }
+
+        static string ConvertXml(Word.InlineShape shape, bool toIndex)
+        {
+            var xml = ObjectXml(shape);
             var ole = Only(xml, "OLEObject", Office);
             var vml = Only(xml, "shape", Vml);
             var obj = Only(xml, "object", WordXml);
@@ -201,20 +223,30 @@ namespace IndexWord
             result.OLEFormat.DoVerb(0);
         }
 
-        internal static void Export(Word.Document source, IWin32Window owner)
+        internal static void Export(Word.Document source, IWin32Window owner, bool toIndex)
         {
+            string editor = toIndex ? "index" : "MathType";
             using (var dialog = new SaveFileDialog { Filter = "Документ Word (*.docx)|*.docx", OverwritePrompt = false,
-                Title = "Копия для журнала", FileName = Path.GetFileNameWithoutExtension(source.Name) + " — MathType.docx" })
+                Title = "Сохранить как — " + editor, FileName = Path.GetFileNameWithoutExtension(source.Name) + " — " + editor + ".docx" })
             {
                 if (dialog.ShowDialog(owner) != DialogResult.OK) return;
-                int count = ExportCopy(source, dialog.FileName);
-                MessageBox.Show(owner, "Формул преобразовано в MathType — " + count + ".\n" + dialog.FileName,
-                                "Копия для журнала", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                string warning;
+                int count = SaveCopy(source, dialog.FileName, toIndex, out warning);
+                MessageBox.Show(owner, "Формул преобразовано в " + editor + " — " + count + ".\n" +
+                                warning + dialog.FileName, "Сохранить как — " + editor, MessageBoxButtons.OK,
+                                warning == null ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             }
         }
 
-        internal static int ExportCopy(Word.Document source, string destination)
+        internal static int ExportCopy(Word.Document source, string destination, bool toIndex)
         {
+            string warning;
+            return SaveCopy(source, destination, toIndex, out warning);
+        }
+
+        static int SaveCopy(Word.Document source, string destination, bool toIndex, out string warning)
+        {
+            warning = null;
             if (!source.Saved || !File.Exists(source.FullName) || !source.Name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("Сначала сохраните исходный документ как локальный DOCX.");
             if (!destination.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
@@ -231,13 +263,42 @@ namespace IndexWord
                     var shapes = copy.InlineShapes;
                     for (int i = shapes.Count; i > 0; --i)
                     {
-                        if (!Is(shapes[i], Index)) continue;
-                        try { Replace(shapes[i], false); }
-                        catch (Exception ex) { throw new InvalidOperationException("Объект № " + i + ". " + ex.Message, ex); }
+                        var shape = shapes[i];
+                        if (!Is(shape, toIndex ? MathType : Index))
+                        {
+                            if (!toIndex || shape.Type != Word.WdInlineShapeType.wdInlineShapeEmbeddedOLEObject ||
+                                !String.IsNullOrEmpty(shape.OLEFormat.ProgID)) continue;
+                            var xml = ObjectXml(shape);
+                            if (Only(xml, "OLEObject", Office).GetAttribute("ProgID") != MathType) continue;
+                        }
+                        try { Replace(shape, toIndex); }
+                        catch (Exception ex) { throw new InvalidOperationException("Встроенный объект Word № " + i +
+                            " (позиция " + shape.Range.Start + "). " + ex.Message, ex); }
                         ++count;
                     }
-                    MathTypeNumbers.Convert(copy);
-                    copy.Save();
+                    if (toIndex)
+                    {
+                        // Keep a complete DOCX before editing nested fields. Closing
+                        // without saving discards every partial numbering change.
+                        copy.Save();
+                        string step = null;
+                        try
+                        {
+                            if (!MathTypeNumbers.Import(copy, value => step = value))
+                                warning = "Из-за настроек разделов номера и ссылки оставлены в формате MathType.\n";
+                        }
+                        catch (COMException ex)
+                        {
+                            warning = step + ". " + ex.Message + " (0x" + ex.ErrorCode.ToString("X8") +
+                                ").\nФормулы сохранены. Номера и ссылки оставлены в формате MathType.\n";
+                        }
+                        if (warning == null && !copy.Saved) copy.Save();
+                    }
+                    else
+                    {
+                        MathTypeNumbers.Convert(copy);
+                        copy.Save();
+                    }
                 }
                 finally { ((Word._Document)copy).Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
                 File.Move(temp, destination);

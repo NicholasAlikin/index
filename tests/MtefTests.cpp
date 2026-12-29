@@ -40,5 +40,15 @@ int MtefTests()
     CHECK(f.InsertMatrix(m) && f.Insert(L"12"));
     const auto matrix = Read(Write(f.Data()).bytes);
     CHECK(matrix.error.empty() && matrix.data.text == f.Text() && matrix.data.marks.front().matrix == MatrixMark(m));
+    Bytes column{5,1,0,7,9,0,0,10,1,0,5,0,1,0,1,1,1,0,0,1,0,2,0,136,'x',0,0,0,0,0};
+    const auto single = Read(column);
+    CHECK(single.error.empty() && single.data.marks.front().matrix &&
+          single.data.marks.front().matrix->horizontal == MatrixSpec::Horizontal::Left);
+    for (uint8_t variant : Bytes{82,85}) {
+        Bytes integral{5,1,0,7,9,0,0,10,1,0,3,0,15,variant,0,1,0,2,0,136,'x',0,0,
+                       1,0,2,0,136,'a',0,0,1,1,0,0,0};
+        const auto imported = Read(integral);
+        CHECK(imported.error.empty() && imported.data.text.find(L'a') != std::wstring::npos);
+    }
     return 0;
 }
