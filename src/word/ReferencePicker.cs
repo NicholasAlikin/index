@@ -99,7 +99,6 @@ namespace IndexWord
 
         internal void Open(IWin32Window owner)
         {
-            Numbers.Update(Document);
             LoadRows(null);
             if (rows.Count == 0) throw new InvalidOperationException("Сначала вставьте номер формулы index.");
             // Anchor the prompt near the original caret. Leave room above or
@@ -147,19 +146,84 @@ namespace IndexWord
             list.Columns.Add("Стр.", col - SystemInformation.VerticalScrollBarWidth);
             int focus = selected == null ? -1 : selected.Code.Start;
             ListViewItem current = null;
-            foreach (var field in Numbers.List(Document))
+            var fields = Numbers.List(Document);
+            var pages = new PageMap(app.ActiveWindow, Document, fields.Count);
+            foreach (var field in fields)
             {
                 Word.Range result = field.Result;
                 string tag = Tags.For(field, map);
                 var item = new ListViewItem(useTags ? tag : result.Text) { Tag = field };
                 if (useTags) item.SubItems.Add(result.Text);
-                item.SubItems.Add(result.Information[Word.WdInformation.wdActiveEndAdjustedPageNumber].ToString());
+                item.SubItems.Add(pages.Read(result));
                 rows.Add(item);
-                if (focus == field.Code.Start) current = item;
+                if (focus >= 0 && focus == field.Code.Start) current = item;
             }
             if (search.TextLength == 0) Filter();
             else search.Clear();
             if (current != null) { current.Selected = current.Focused = true; current.EnsureVisible(); }
+        }
+
+        // Use the print layout Word already has. Asking Information for
+        // every field can paginate the same page many times. Keep only the
+        // start offsets during this single, ordered pass through the list.
+        sealed class PageMap
+        {
+            readonly List<int> starts = new List<int>();
+            readonly bool sections;
+            int page = 1, section, offset;
+
+            internal PageMap(Word.Window window, Word.Document document, int count)
+            {
+                if (count < 2) return;
+                try
+                {
+                    if (window.View.Type != Word.WdViewType.wdPrintView) return;
+                    var pages = window.ActivePane.Pages;
+                    int total = pages.Count;
+                    if (total < 1 || total > 4 * count) return;
+                    sections = document.Sections.Count > 1;
+                    starts.Add(0);
+                    for (int i = 2; i <= total; ++i)
+                    {
+                        int start = FirstText(pages[i]);
+                        if (start <= starts[starts.Count - 1]) { starts.Clear(); return; }
+                        starts.Add(start);
+                    }
+                }
+                catch (COMException) { starts.Clear(); }
+            }
+
+            static int FirstText(Word.Page page)
+            {
+                foreach (Word.Rectangle rect in page.Rectangles)
+                {
+                    if (rect.RectangleType != Word.WdRectangleType.wdTextRectangle) continue;
+                    Word.Range range = rect.Range;
+                    if (range != null && range.StoryType == Word.WdStoryType.wdMainTextStory)
+                        return range.Start;
+                }
+                return -1;
+            }
+
+            internal string Read(Word.Range result)
+            {
+                try
+                {
+                    var adjusted = Word.WdInformation.wdActiveEndAdjustedPageNumber;
+                    if (starts.Count == 0) return result.Information[adjusted].ToString();
+                    int end = result.End;
+                    while (page < starts.Count && end > starts[page]) ++page;
+                    // A section may restart page numbering at any value.
+                    int current = sections ? result.Sections[1].Index : 1;
+                    if (section != current)
+                    {
+                        offset = (int)result.Information[adjusted] - page;
+                        section = current;
+                    }
+                    return (page + offset).ToString();
+                }
+                catch (COMException) { return "—"; }
+            }
         }
 
         void Filter()

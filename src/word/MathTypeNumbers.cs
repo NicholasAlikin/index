@@ -9,7 +9,7 @@ namespace IndexWord
 {
     // MathType 7 desktop uses Word fields, bookmarks and two document properties.
     // Run only on the temporary copy, after replacing the equation objects.
-    internal static class MathTypeNumbers
+    internal static partial class MathTypeNumbers
     {
         const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         static readonly Regex Counter = new Regex(@"(?:^|\x13)\s*SEQ\s+""?Index(?:Equation|Chapter|Section|EqS[0-9a-f]{8})\b", Options);
@@ -53,7 +53,7 @@ namespace IndexWord
             return field;
         }
 
-        static void ClearProperties(Word.Document doc)
+        internal static void ClearProperties(Word.Document doc)
         {
             dynamic properties = doc.CustomDocumentProperties;
             for (int i = properties.Count; i > 0; --i)
@@ -119,64 +119,41 @@ namespace IndexWord
         }
 
         // Word exposes the nested SEQ and REF fields separately as well.
-        static string Normalise(Word.Field field)
+        static string Normalise(string instructions)
         {
-            string code = Regex.Replace(Instructions(field), @"\x14[^\x15]*\x15", "}");
+            string code = Regex.Replace(instructions, @"\x14[^\x15]*\x15", "}");
             code = code.Replace('\x13', '{').Replace('\x15', '}');
             return Regex.Replace(code, @"\s+|\\\*\s*MERGEFORMAT", "", Options);
         }
 
-        // These buttons have no result separator. Result.End includes the next character.
-        static Word.Range ButtonRange(Word.Field field)
+        static bool IsButton(string code)
         {
-            var code = field.Code;
-            code.SetRange(code.Start - 1, code.End + 1);
-            return code;
+            return Regex.IsMatch(code, @"^(MACROBUTTONMT(PlaceRef|EditEquationSection)|GOTOBUTTONZEqnNum)", Options);
         }
 
-        internal static bool Import(Word.Document doc, Action<string> progress = null)
+        // Word fields and DOCX runs use the same grammar and ordering rules.
+        sealed class ImportPlan<T>
         {
-            if (progress != null) progress("Чтение полей MathType");
-            // Repeated initial resets to 1.1 do not split the sequence.
-            var markers = new List<Word.Field>();
-            var numbers = new List<Word.Field>();
-            var links = new List<KeyValuePair<Word.Field, string>>();
-            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var nested = new HashSet<int>();
-            string pattern = null;
-            bool mixed = false;
-            foreach (Word.Field field in doc.Fields)
+            internal readonly List<T> markers = new List<T>();
+            internal readonly List<T> numbers = new List<T>();
+            internal readonly List<KeyValuePair<T, string>> links = new List<KeyValuePair<T, string>>();
+            internal string pattern;
+
+            internal bool Add(T field, string code)
             {
-                if (field.Type == Word.WdFieldType.wdFieldSequence)
-                {
-                    if (MathType.IsMatch(field.Code.Text) && !nested.Contains(field.Code.Start)) throw InvalidImport();
-                    if (Counter.IsMatch(field.Code.Text)) mixed = true;
-                    continue;
-                }
-                if (field.Type != Word.WdFieldType.wdFieldMacroButton &&
-                    field.Type != Word.WdFieldType.wdFieldGoToButton) continue;
-                string code = Normalise(field);
-                if (!Regex.IsMatch(code, @"^(MACROBUTTONMT(PlaceRef|EditEquationSection)|GOTOBUTTONZEqnNum)", Options))
-                    continue;
-                if (field.Locked) throw InvalidImport();
-                foreach (Word.Field child in field.Code.Fields)
-                {
-                    if (child.Locked) throw InvalidImport();
-                    nested.Add(child.Code.Start);
-                }
                 // An empty navigation button has no displayed REF to replace.
-                if (Regex.IsMatch(code, @"^GOTOBUTTONZEqnNum\d+$", Options)) continue;
+                if (Regex.IsMatch(code, @"^GOTOBUTTONZEqnNum\d+$", Options)) return true;
                 var link = Regex.Match(code, @"^GOTOBUTTON(ZEqnNum\d+)\{REF\1(?:\\\*Charformat)?(?:\\!)?\}$", Options);
                 if (link.Success)
                 {
-                    links.Add(new KeyValuePair<Word.Field, string>(field, link.Groups[1].Value));
-                    continue;
+                    links.Add(new KeyValuePair<T, string>(field, link.Groups[1].Value));
+                    return true;
                 }
                 if (Regex.IsMatch(code, @"^MACROBUTTONMTEditEquationSection2[^{]*\{SEQMTEqn\\r\\h\}\{SEQMTSec\\r1\\h\}\{SEQMTChap\\r1\\h\}$", Options))
                 {
                     if (numbers.Count != 0) return false;
                     markers.Add(field);
-                    continue;
+                    return true;
                 }
                 if (Regex.IsMatch(code, @"^MACROBUTTONMTEditEquationSection", Options)) return false;
                 var match = Regex.Match(code, @"^MACROBUTTONMTPlaceRef\{SEQMTEqn\\h\}([(\[]?)" +
@@ -190,7 +167,49 @@ namespace IndexWord
                     (pattern != null && pattern != format)) throw InvalidImport();
                 pattern = format;
                 numbers.Add(field);
+                return true;
             }
+        }
+
+        // These buttons have no result separator. Result.End includes the next character.
+        static Word.Range ButtonRange(Word.Field field)
+        {
+            var code = field.Code;
+            code.SetRange(code.Start - 1, code.End + 1);
+            return code;
+        }
+
+        internal static bool Import(Word.Document doc, Action<string> progress = null)
+        {
+            if (progress != null) progress("Чтение полей MathType");
+            var plan = new ImportPlan<Word.Field>();
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var nested = new HashSet<int>();
+            bool mixed = false;
+            foreach (Word.Field field in doc.Fields)
+            {
+                if (field.Type == Word.WdFieldType.wdFieldSequence)
+                {
+                    if (MathType.IsMatch(field.Code.Text) && !nested.Contains(field.Code.Start)) throw InvalidImport();
+                    if (Counter.IsMatch(field.Code.Text)) mixed = true;
+                    continue;
+                }
+                if (field.Type != Word.WdFieldType.wdFieldMacroButton &&
+                    field.Type != Word.WdFieldType.wdFieldGoToButton) continue;
+                string code = Normalise(Instructions(field));
+                if (!IsButton(code)) continue;
+                if (field.Locked) throw InvalidImport();
+                foreach (Word.Field child in field.Code.Fields)
+                {
+                    if (child.Locked) throw InvalidImport();
+                    nested.Add(child.Code.Start);
+                }
+                if (!plan.Add(field, code)) return false;
+            }
+            var markers = plan.markers;
+            var numbers = plan.numbers;
+            var links = plan.links;
+            string pattern = plan.pattern;
             if (markers.Count == 0 && numbers.Count == 0 && links.Count == 0) return true;
             if (mixed) throw InvalidImport();
             if (progress != null) progress("Замена полей раздела MathType");
@@ -227,7 +246,7 @@ namespace IndexWord
             return true;
         }
 
-        internal static void Convert(Word.Document doc)
+        internal static void Convert(Word.Document doc, Action<string> progress = null)
         {
             var fields = new List<KeyValuePair<Word.Field, string>>();
             var links = new List<Word.Field>();
@@ -282,6 +301,7 @@ namespace IndexWord
             Initialise(doc, format);
             foreach (var pair in fields)
             {
+                if (progress != null) progress("Перенос номеров в MathType");
                 string id = pair.Value;
                 var button = Add(Numbers.Whole(pair.Key), @"MACROBUTTON MTPlaceRef \* MERGEFORMAT ◊" + format.Replace("#E1", "◊"),
                     @"SEQ MTEqn \h \* MERGEFORMAT", @"SEQ MTEqn \c \* Arabic \* MERGEFORMAT");
@@ -296,6 +316,7 @@ namespace IndexWord
             }
             foreach (var link in links)
             {
+                if (progress != null) progress("Перенос ссылок в MathType");
                 string name = names[Reference.Match(link.Code.Text).Groups[1].Value];
                 Add(Numbers.Whole(link), "GOTOBUTTON " + name + @"  \* MERGEFORMAT ◊",
                     "REF " + name + @" \* Charformat \! \* MERGEFORMAT");

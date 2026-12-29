@@ -47,30 +47,30 @@ namespace IndexWord
 
         // Each QUOTE owns the punctuation and nested fields. A copied paragraph
         // needs no document variable, bookmark or add-in to recalculate with F9.
-        sealed class Code
+        internal sealed class Code
         {
             internal readonly string Text;
-            readonly Code[] parts;
+            internal readonly Code[] Parts;
 
             internal Code(string text, params Code[] children)
             {
                 Text = text;
-                parts = children;
+                Parts = children;
             }
 
             internal void Fill(Word.Field field)
             {
-                if (parts.Length == 0) return;
+                if (Parts.Length == 0) return;
                 Word.Range code = field.Code;
                 string text = code.Text;
                 int start = code.Start, pos = text.Length;
                 // Fill from the right so field codes and results never shift earlier slots.
-                for (int i = parts.Length - 1; i >= 0; --i)
+                for (int i = Parts.Length - 1; i >= 0; --i)
                 {
                     pos = text.LastIndexOf(Slot, pos - 1);
                     Word.Range slot = code.Duplicate;
                     slot.SetRange(start + pos, start + pos + 1);
-                    parts[i].Add(slot);
+                    Parts[i].Add(slot);
                 }
                 field.Update();
             }
@@ -123,7 +123,7 @@ namespace IndexWord
             return new Code("SEQ \"" + StyleSequence(name) + Slot + "\"" + switches, StyleNumber(name));
         }
 
-        static Code Number(string pattern)
+        internal static Code Number(string pattern)
         {
             if (!Valid(pattern)) throw new ArgumentException("Неверный формат номера.");
             var fields = new List<Code>();
@@ -224,35 +224,71 @@ namespace IndexWord
 
         internal static void Update(Word.Document doc)
         {
-            // Never update unrelated fields (e.g. INCLUDETEXT, linked objects, MathType).
-            // References can appear before their targets, so refresh them last.
-            var links = new List<Word.Field>();
+            Refresh(doc, null, null, 0);
+        }
+
+        static void Refresh(Word.Document doc, Code code, Word.Range selection, int scope)
+        {
+            var app = doc.Application;
+            bool updating = app.ScreenUpdating;
+            try
+            {
+                if (updating) app.ScreenUpdating = false;
+                RefreshFields(doc, code, selection, scope);
+            }
+            finally { if (updating) app.ScreenUpdating = true; }
+        }
+
+        static void RefreshFields(Word.Document doc, Code code, Word.Range selection, int scope)
+        {
+            // Collect once, before replacing any nested fields. Determine the
+            // selection now, since changed instructions shift later positions.
+            var numbers = new List<KeyValuePair<Word.Field, bool>>();
+            var links = new List<KeyValuePair<Word.Field, string>>();
+            int start = scope == 2 ? selection.Start : 0, end = scope == 2 ? selection.End : 0;
             foreach (Word.Field f in doc.Fields)
             {
-                if (f.Locked) continue;
-                if (f.Type == Word.WdFieldType.wdFieldQuote)
+                var type = f.Type;
+                if (type == Word.WdFieldType.wdFieldQuote && !f.Locked)
                 {
                     string text = Instructions(f);
-                    if (NumberCode.IsMatch(text) || ResetCode.IsMatch(text)) f.Update();
+                    bool reset = ResetCode.IsMatch(text);
+                    if (!reset && !NumberCode.IsMatch(text)) continue;
+                    bool replace = !reset && (scope == 1 || (scope == 2 && f.Code.Start - 1 < end && f.Result.End + 1 > start));
+                    numbers.Add(new KeyValuePair<Word.Field, bool>(f, replace));
                 }
-                else if (f.Type == Word.WdFieldType.wdFieldRef && ReferenceCode.IsMatch(f.Code.Text))
-                    links.Add(f);
-            }
-            foreach (Word.Field link in links)
-            {
-                string name = ReferenceCode.Match(link.Code.Text).Groups[1].Value;
-                // Word handles a deleted bookmark itself. A display can also
-                // lose just the OLE object while its number remains in place.
-                if (doc.Bookmarks.Exists(name))
+                else if (type == Word.WdFieldType.wdFieldRef && !f.Locked)
                 {
-                    var target = doc.Bookmarks[name].Range;
-                    if (target.Start == target.End || (name.Length == 40 && !HasEquation(target)))
-                    {
-                        link.Result.Text = "Ошибка! Источник ссылки не найден.";
-                        continue;
-                    }
+                    Match match = ReferenceCode.Match(f.Code.Text);
+                    if (match.Success) links.Add(new KeyValuePair<Word.Field, string>(f, match.Groups[1].Value));
                 }
-                link.Update();
+            }
+
+            // Replace already updates the outer QUOTE. Evaluate counters in
+            // document order, then refresh references (including forward REF).
+            foreach (var number in numbers)
+                if (number.Value) code.Replace(number.Key);
+                else number.Key.Update();
+
+            var bookmarks = doc.Bookmarks;
+            var missing = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pair in links)
+            {
+                string name = pair.Value;
+                bool lost;
+                if (!missing.TryGetValue(name, out lost))
+                {
+                    // Word itself reports a deleted bookmark. A numbered display
+                    // can also lose just the object while its number remains.
+                    if (bookmarks.Exists(name))
+                    {
+                        var target = bookmarks[name].Range;
+                        lost = target.Start == target.End || (name.Length == 40 && !HasEquation(target));
+                    }
+                    missing.Add(name, lost);
+                }
+                if (lost) pair.Key.Result.Text = "Ошибка! Источник ссылки не найден.";
+                else pair.Key.Update();
             }
         }
 
@@ -260,19 +296,7 @@ namespace IndexWord
         {
             Word.Document doc = selection.Document;
             Code code = Number(pattern);
-            if (scope != 0)
-            {
-                int start = selection.Start, end = selection.End;
-                List<Word.Field> fields = List(doc);
-                for (int i = fields.Count - 1; i >= 0; --i)
-                {
-                    Word.Field field = fields[i];
-                    if (field.Locked || (scope == 2 && (field.Code.Start - 1 >= end || field.Result.End + 1 <= start)))
-                        continue;
-                    code.Replace(field);
-                }
-                Update(doc);
-            }
+            if (scope != 0) Refresh(doc, code, selection, scope);
             if (scope != 2)
             {
                 foreach (Word.Variable v in doc.Variables)

@@ -3,6 +3,7 @@
 #include "render/Output.h"
 #include <afxole.h>
 #include <atlbase.h>
+#include <algorithm>
 
 namespace Exchange {
 namespace {
@@ -130,8 +131,25 @@ void send(DWORD handle, const void* data, DWORD size)
     check(WriteFile(GetStdHandle(handle),data,size,&sent,nullptr) && sent == size);
 }
 
-void transfer(bool toIndex)
+// In batch mode each storage is prefixed by its byte count. EOF is only
+// valid between requests. The ordinary one-object mode still reads to EOF.
+bool transfer(bool toIndex, bool batch)
 {
+    HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD remaining = MAXDWORD;
+    if (batch) {
+        DWORD received = 0;
+        while (received < sizeof(remaining)) {
+            DWORD n = 0;
+            if (!ReadFile(input,reinterpret_cast<BYTE*>(&remaining)+received,
+                          DWORD(sizeof(remaining))-received,&n,nullptr) || !n) {
+                if (!received) return false;
+                throw wstring(L"Неполный заголовок объекта OLE.");
+            }
+            received += n;
+        }
+        check(remaining && remaining <= limit);
+    }
     CComPtr<ILockBytes> src, dst;
     CComPtr<IStorage> source, output;
     check(SUCCEEDED(CreateILockBytesOnHGlobal(nullptr,TRUE,&src)) &&
@@ -139,11 +157,13 @@ void transfer(bool toIndex)
     ULARGE_INTEGER pos{};
     DWORD count = 0;
     BYTE block[8192];
-    while (ReadFile(GetStdHandle(STD_INPUT_HANDLE),block,sizeof(block),&count,nullptr) && count) {
+    while (remaining && ReadFile(input,block,(std::min)(remaining,DWORD(sizeof(block))),&count,nullptr) && count) {
         ULONG written = 0;
         check(pos.QuadPart+count <= limit && SUCCEEDED(src->WriteAt(pos,block,count,&written)) && written == count);
         pos.QuadPart += count;
+        remaining -= count;
     }
+    check(!batch || !remaining);
     check(SUCCEEDED(StgOpenStorageOnILockBytes(src,nullptr,STGM_READ|STGM_SHARE_EXCLUSIVE,nullptr,0,&source)) &&
           SUCCEEDED(StgCreateDocfileOnILockBytes(dst,STGM_CREATE|STGM_READWRITE|STGM_SHARE_EXCLUSIVE,0,&output)));
     Preview preview;
@@ -169,6 +189,7 @@ void transfer(bool toIndex)
     send(STD_OUTPUT_HANDLE,header,sizeof(header));
     send(STD_OUTPUT_HANDLE,binary.data(),read);
     send(STD_OUTPUT_HANDLE,preview.wmf.data(),DWORD(preview.wmf.size()));
+    return true;
 }
 }
 
@@ -189,11 +210,11 @@ bool ReadNative(IStorage* storage, Mtef::Import& result)
     return true;
 }
 
-int Convert(bool toIndex)
+int Convert(bool toIndex, bool batch)
 {
     wstring error = L"Не удалось преобразовать формулу.";
     try {
-        transfer(toIndex);
+        while (transfer(toIndex,batch) && batch) {}
         return 0;
     } catch (const wstring& why) { error = why; }
       catch (CException* e) { e->Delete(); }

@@ -5,13 +5,14 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Xml;
 using Word = Microsoft.Office.Interop.Word;
 
 namespace IndexWord
 {
-    internal static class MathTypeExchange
+    internal static partial class MathTypeExchange
     {
         const string Index = "Equation.index.1", MathType = "Equation.DSMT4";
         const string Package = "http://schemas.microsoft.com/office/2006/xmlPackage";
@@ -24,30 +25,74 @@ namespace IndexWord
                    String.Equals(shape.OLEFormat.ProgID, progId, StringComparison.OrdinalIgnoreCase);
         }
 
-        static byte[] ConvertObject(byte[] input, bool toIndex)
+        sealed class Converter : IDisposable
         {
-            string editor = Path.Combine(Path.GetDirectoryName(typeof(MathTypeExchange).Assembly.Location), "index.exe");
-            var info = new ProcessStartInfo(editor, toIndex ? "-to-index" : "-to-mathtype") {
-                CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true,
-                RedirectStandardOutput = true, RedirectStandardError = true, StandardErrorEncoding = Encoding.Unicode
-            };
-            using (var process = Process.Start(info))
-            using (var output = new MemoryStream())
+            readonly Process process;
+            readonly BinaryWriter input;
+            readonly BinaryReader output;
+            readonly Task<string> error;
+
+            internal Converter(bool toIndex)
             {
-                var response = process.StandardOutput.BaseStream.CopyToAsync(output);
-                var error = process.StandardError.ReadToEndAsync();
-                using (var stdin = process.StandardInput.BaseStream) stdin.Write(input, 0, input.Length);
-                if (!process.WaitForExit(30000))
-                {
-                    process.Kill();
-                    throw new InvalidOperationException("Редактор не ответил за 30 секунд. Проверьте открытые окна MathType.");
-                }
-                response.GetAwaiter().GetResult();
-                if (process.ExitCode != 0 || output.Length < 16)
-                    throw new InvalidOperationException(String.IsNullOrEmpty(error.Result)
-                        ? "Не удалось преобразовать формулу. Проверьте версию index.exe рядом с надстройкой." : error.Result);
-                return output.ToArray();
+                string editor = Path.Combine(Path.GetDirectoryName(typeof(MathTypeExchange).Assembly.Location), "index.exe");
+                process = Process.Start(new ProcessStartInfo(editor, toIndex ? "-batch-to-index" : "-batch-to-mathtype") {
+                    CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true, StandardErrorEncoding = Encoding.Unicode
+                });
+                error = process.StandardError.ReadToEndAsync();
+                input = new BinaryWriter(process.StandardInput.BaseStream);
+                output = new BinaryReader(process.StandardOutput.BaseStream);
             }
+
+            internal Result Convert(byte[] bytes)
+            {
+                // One request at a time. Bound both pipe writes and reads, including
+                // the case where the installed EXE does not understand batch mode.
+                var reply = Task.Run(delegate {
+                    input.Write(bytes.Length);
+                    input.Write(bytes);
+                    input.Flush();
+                    int x = output.ReadInt32(), y = output.ReadInt32();
+                    int length = output.ReadInt32(), picture = output.ReadInt32();
+                    if (length <= 0 || length > Limit || picture <= 18 || picture > Limit)
+                        throw new InvalidDataException("Неверный размер данных формулы.");
+                    var result = new Result { X = x, Y = y, Storage = output.ReadBytes(length), Wmf = output.ReadBytes(picture) };
+                    if (result.Storage.Length != length || result.Wmf.Length != picture) throw new EndOfStreamException();
+                    return result;
+                });
+                try
+                {
+                    if (!reply.Wait(30000))
+                    {
+                        process.Kill();
+                        throw new InvalidOperationException("Редактор не ответил за 30 секунд. Проверьте открытые окна MathType.");
+                    }
+                    return reply.Result;
+                }
+                catch (AggregateException ex)
+                {
+                    string why = process.WaitForExit(1000) ? error.Result : null;
+                    throw new InvalidOperationException(String.IsNullOrEmpty(why)
+                        ? "Не удалось преобразовать формулу. Проверьте версию index.exe рядом с надстройкой." : why, ex.InnerException);
+                }
+            }
+
+            public void Dispose()
+            {
+                using (process)
+                using (output)
+                {
+                    input.Dispose();
+                    if (!process.WaitForExit(2000)) process.Kill();
+                }
+            }
+        }
+
+        const int Limit = 4 * 1024 * 1024;
+        sealed class Result
+        {
+            internal int X, Y;
+            internal byte[] Storage, Wmf;
         }
 
         static XmlElement Only(XmlDocument xml, string name, string ns)
@@ -117,7 +162,7 @@ namespace IndexWord
             finally { ((Word._Document)scratch).Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
         }
 
-        static string ConvertXml(Word.InlineShape shape, bool toIndex)
+        static string ConvertXml(Word.InlineShape shape, bool toIndex, Converter converter)
         {
             var xml = ObjectXml(shape);
             var ole = Only(xml, "OLEObject", Office);
@@ -135,38 +180,39 @@ namespace IndexWord
             if (binary == null || image == null || binary.InnerText.Length > 6 * 1024 * 1024)
                 throw new InvalidOperationException("Не удалось прочитать встроенную формулу или её изображение.");
 
-            byte[] result = ConvertObject(Convert.FromBase64String(binary.InnerText), toIndex);
-            using (var reader = new BinaryReader(new MemoryStream(result)))
-            {
-                int x = reader.ReadInt32(), y = reader.ReadInt32(), baseline;
-                int length = reader.ReadInt32(), picture = reader.ReadInt32();
-                if (length <= 0 || picture <= 18 || 16L + length + picture != result.Length)
-                    throw new InvalidDataException("Неверный размер данных формулы.");
-                binary.InnerText = Convert.ToBase64String(reader.ReadBytes(length));
-                image.InnerText = Convert.ToBase64String(Picture(reader.ReadBytes(picture), !toIndex, ref x, ref y, out baseline));
-                var part = (XmlElement)image.ParentNode;
-                part.SetAttribute("contentType", Package, "image/x-wmf");
-                string old = part.GetAttribute("name", Package);
-                string updated = Path.ChangeExtension(old, ".wmf");
-                part.SetAttribute("name", Package, updated);
-                foreach (XmlElement rel in xml.GetElementsByTagName("Relationship",
-                    "http://schemas.openxmlformats.org/package/2006/relationships"))
-                    if (rel.GetAttribute("Target") == old.Substring(6)) rel.SetAttribute("Target", updated.Substring(6));
-                ole.SetAttribute("ProgID", toIndex ? Index : MathType);
-                double width = x * 72.0 / 2540, height = y * 72.0 / 2540;
-                vml.SetAttribute("style", String.Format(CultureInfo.InvariantCulture,
-                    "width:{0:0.##}pt;height:{1:0.##}pt", width, height));
-                obj.SetAttribute("dxaOrig", WordXml, Math.Round(width*20).ToString(CultureInfo.InvariantCulture));
-                obj.SetAttribute("dyaOrig", WordXml, Math.Round(height*20).ToString(CultureInfo.InvariantCulture));
-                var run = obj.ParentNode;
-                var props = run["rPr", WordXml] ?? (XmlElement)run.PrependChild(xml.CreateElement("w","rPr",WordXml));
-                var position = props["position", WordXml] ?? (XmlElement)props.AppendChild(xml.CreateElement("w","position",WordXml));
-                position.SetAttribute("val", WordXml, baseline.ToString(CultureInfo.InvariantCulture));
-            }
+            var result = converter.Convert(Convert.FromBase64String(binary.InnerText));
+            binary.InnerText = Convert.ToBase64String(result.Storage);
+            image.InnerText = Convert.ToBase64String(Apply(result, toIndex, obj, ole, vml));
+            var picturePart = (XmlElement)image.ParentNode;
+            picturePart.SetAttribute("contentType", Package, "image/x-wmf");
+            string old = picturePart.GetAttribute("name", Package);
+            string updated = Path.ChangeExtension(old, ".wmf");
+            picturePart.SetAttribute("name", Package, updated);
+            foreach (XmlElement rel in xml.GetElementsByTagName("Relationship",
+                "http://schemas.openxmlformats.org/package/2006/relationships"))
+                if (rel.GetAttribute("Target") == old.Substring(6)) rel.SetAttribute("Target", updated.Substring(6));
             return xml.OuterXml;
         }
 
-        internal static Word.InlineShape Replace(Word.InlineShape shape, bool toIndex)
+        static byte[] Apply(Result result, bool toIndex, XmlElement obj, XmlElement ole, XmlElement vml)
+        {
+            int x = result.X, y = result.Y, baseline;
+            byte[] picture = Picture(result.Wmf, !toIndex, ref x, ref y, out baseline);
+            var xml = obj.OwnerDocument;
+            ole.SetAttribute("ProgID", toIndex ? Index : MathType);
+            double width = x * 72.0 / 2540, height = y * 72.0 / 2540;
+            vml.SetAttribute("style", String.Format(CultureInfo.InvariantCulture,
+                "width:{0:0.##}pt;height:{1:0.##}pt", width, height));
+            obj.SetAttribute("dxaOrig", WordXml, Math.Round(width*20).ToString(CultureInfo.InvariantCulture));
+            obj.SetAttribute("dyaOrig", WordXml, Math.Round(height*20).ToString(CultureInfo.InvariantCulture));
+            var run = obj.ParentNode;
+            var props = run["rPr", WordXml] ?? (XmlElement)run.PrependChild(xml.CreateElement("w","rPr",WordXml));
+            var position = props["position", WordXml] ?? (XmlElement)props.AppendChild(xml.CreateElement("w","position",WordXml));
+            position.SetAttribute("val", WordXml, baseline.ToString(CultureInfo.InvariantCulture));
+            return picture;
+        }
+
+        static Word.InlineShape Replace(Word.InlineShape shape, bool toIndex, Converter converter)
         {
             // Without the MathType server Word may report an empty ProgID.
             // The converter also checks the actual class in the OLE storage.
@@ -186,7 +232,7 @@ namespace IndexWord
                 if (bookmark.Start == end || bookmark.End == start ||
                     (bookmark.Start == start && bookmark.End == end))
                     adjacent.Add(Tuple.Create(bookmark.Name, bookmark.Start, bookmark.End));
-            string xml = ConvertXml(shape, toIndex);
+            string xml = ConvertXml(shape, toIndex, converter);
             // InsertXML includes the terminating paragraph mark. Import into a
             // scratch document, then move only the verified inline object.
             var scratch = doc.Application.Documents.Add(Visible: false);
@@ -217,7 +263,11 @@ namespace IndexWord
             Word.InlineShape result;
             var undo = range.Application.UndoRecord;
             undo.StartCustomRecord(toIndex ? "MathType → index" : "index → MathType");
-            try { result = Replace(range.InlineShapes[1], toIndex); }
+            try
+            {
+                using (var converter = new Converter(toIndex))
+                    result = Replace(range.InlineShapes[1], toIndex, converter);
+            }
             finally { undo.EndCustomRecord(); }
             result.Select();
             result.OLEFormat.DoVerb(0);
@@ -230,8 +280,10 @@ namespace IndexWord
                 Title = "Сохранить как — " + editor, FileName = Path.GetFileNameWithoutExtension(source.Name) + " — " + editor + ".docx" })
             {
                 if (dialog.ShowDialog(owner) != DialogResult.OK) return;
-                string warning;
-                int count = SaveCopy(source, dialog.FileName, toIndex, out warning);
+                string warning = null;
+                int count = 0;
+                using (var window = new ExportProgress(editor))
+                    if (!window.Run(owner, report => count = SaveCopy(source, dialog.FileName, toIndex, out warning, report))) return;
                 MessageBox.Show(owner, "Формул преобразовано в " + editor + " — " + count + ".\n" +
                                 warning + dialog.FileName, "Сохранить как — " + editor, MessageBoxButtons.OK,
                                 warning == null ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
@@ -241,10 +293,10 @@ namespace IndexWord
         internal static int ExportCopy(Word.Document source, string destination, bool toIndex)
         {
             string warning;
-            return SaveCopy(source, destination, toIndex, out warning);
+            return SaveCopy(source, destination, toIndex, out warning, delegate { });
         }
 
-        static int SaveCopy(Word.Document source, string destination, bool toIndex, out string warning)
+        static int SaveCopy(Word.Document source, string destination, bool toIndex, out string warning, Action<int,int,string> progress)
         {
             warning = null;
             if (!source.Saved || !File.Exists(source.FullName) || !source.Name.EndsWith(".docx", StringComparison.OrdinalIgnoreCase))
@@ -254,37 +306,38 @@ namespace IndexWord
             if (File.Exists(destination)) throw new InvalidOperationException("Выберите новое имя копии. Существующий файл сохранён.");
             string temp = Path.Combine(Path.GetDirectoryName(destination), "index-" + Guid.NewGuid().ToString("N") + ".docx");
             int count = 0;
-            File.Copy(source.FullName, temp);
+            if (source.TrackRevisions || source.ProtectionType != Word.WdProtectionType.wdNoProtection)
+                throw new InvalidOperationException("Для преобразования нужен документ без защиты и записи исправлений.");
+            var app = source.Application;
+            bool updating = app.ScreenUpdating;
             try
             {
-                Word.Document copy = source.Application.Documents.Open(temp, ReadOnly: false, AddToRecentFiles: false, Visible: false);
+                progress(0, 0, "Подготовка копии…");
+                File.Copy(source.FullName, temp);
+                string pattern;
+                int? converted = ConvertPackage(temp, toIndex, progress, out pattern);
+                app.ScreenUpdating = false;
+                progress(0, 0, "Открытие копии в Word…");
+                Word.Document copy = app.Documents.Open(temp, ReadOnly: false, AddToRecentFiles: false, Visible: false);
                 try
                 {
-                    var shapes = copy.InlineShapes;
-                    for (int i = shapes.Count; i > 0; --i)
+                    count = converted ?? ReplaceInWord(copy, toIndex, progress);
+                    if (pattern != null)
                     {
-                        var shape = shapes[i];
-                        if (!Is(shape, toIndex ? MathType : Index))
-                        {
-                            if (!toIndex || shape.Type != Word.WdInlineShapeType.wdInlineShapeEmbeddedOLEObject ||
-                                !String.IsNullOrEmpty(shape.OLEFormat.ProgID)) continue;
-                            var xml = ObjectXml(shape);
-                            if (Only(xml, "OLEObject", Office).GetAttribute("ProgID") != MathType) continue;
-                        }
-                        try { Replace(shape, toIndex); }
-                        catch (Exception ex) { throw new InvalidOperationException("Встроенный объект Word № " + i +
-                            " (позиция " + shape.Range.Start + "). " + ex.Message, ex); }
-                        ++count;
+                        progress(count, count, "Сохранение копии…");
+                        Numbers.Format(copy.Content, pattern, 0);
+                        MathTypeNumbers.ClearProperties(copy);
+                        copy.Save();
                     }
-                    if (toIndex)
+                    else if (toIndex)
                     {
                         // Keep a complete DOCX before editing nested fields. Closing
                         // without saving discards every partial numbering change.
-                        copy.Save();
+                        if (!converted.HasValue) copy.Save();
                         string step = null;
                         try
                         {
-                            if (!MathTypeNumbers.Import(copy, value => step = value))
+                            if (!MathTypeNumbers.Import(copy, value => { step = value; progress(count, count, value); }))
                                 warning = "Из-за настроек разделов номера и ссылки оставлены в формате MathType.\n";
                         }
                         catch (COMException ex)
@@ -296,15 +349,47 @@ namespace IndexWord
                     }
                     else
                     {
-                        MathTypeNumbers.Convert(copy);
+                        MathTypeNumbers.Convert(copy, value => progress(count, count, value));
                         copy.Save();
                     }
                 }
                 finally { ((Word._Document)copy).Close(Word.WdSaveOptions.wdDoNotSaveChanges); }
+                progress(0, 0, "Завершение сохранения…");
                 File.Move(temp, destination);
             }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
+            finally
+            {
+                try { app.ScreenUpdating = updating; }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
+            }
             return count;
+        }
+
+        static int ReplaceInWord(Word.Document copy, bool toIndex, Action<int,int,string> progress)
+        {
+            var pending = new List<Word.InlineShape>();
+            foreach (Word.InlineShape shape in copy.InlineShapes)
+            {
+                if (!Is(shape, toIndex ? MathType : Index))
+                {
+                    if (!toIndex || shape.Type != Word.WdInlineShapeType.wdInlineShapeEmbeddedOLEObject ||
+                        !String.IsNullOrEmpty(shape.OLEFormat.ProgID)) continue;
+                    if (Only(ObjectXml(shape), "OLEObject", Office).GetAttribute("ProgID") != MathType) continue;
+                }
+                pending.Add(shape);
+            }
+            progress(0, pending.Count, null);
+            if (pending.Count == 0) return 0;
+            using (var converter = new Converter(toIndex))
+            {
+                for (int i = pending.Count - 1; i >= 0; --i)
+                {
+                    try { Replace(pending[i], toIndex, converter); }
+                    catch (Exception ex) { throw new InvalidOperationException("Формула № " + (i + 1) + ". " + ex.Message, ex); }
+                    progress(pending.Count - i, pending.Count, null);
+                }
+            }
+            return pending.Count;
         }
     }
 }

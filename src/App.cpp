@@ -107,8 +107,8 @@ public:
         CString arg(m_lpCmdLine);
         arg.Trim().MakeLower();
         if (!arg.IsEmpty() && arg[0] == L'/') arg.SetAt(0, L'-');
-        if (arg == L"-to-index" || arg == L"-to-mathtype") {
-            status_ = AfxOleInit() ? Exchange::Convert(arg == L"-to-index") : ERROR_DLL_INIT_FAILED;
+        if (arg == L"-to-index" || arg == L"-to-mathtype" || arg == L"-batch-to-index" || arg == L"-batch-to-mathtype") {
+            status_ = AfxOleInit() ? Exchange::Convert(arg.Right(6) == L"-index", arg.Left(7) == L"-batch-") : ERROR_DLL_INIT_FAILED;
             return FALSE;
         }
         if (arg == L"-preferences") {

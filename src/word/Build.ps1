@@ -14,7 +14,8 @@ foreach ($file in $references + $csc) {
 
 # Embed the interop types. The add-in runs under the system .NET Framework CLR.
 $options = @('/nologo','/target:library','/platform:x64','/codepage:65001','/warnaserror',
-             '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll')
+             '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',
+             "/reference:$env:windir\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll")
 $options += $references | ForEach-Object { "/link:$_" }
 $options += if ($Configuration -eq 'Debug') { '/debug:full' } else { '/optimize+' }
 $src = (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs').FullName

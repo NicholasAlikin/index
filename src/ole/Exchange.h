@@ -4,5 +4,5 @@
 struct IStorage;
 namespace Exchange {
 bool ReadNative(IStorage* storage, Mtef::Import& result);
-int Convert(bool toIndex);
+int Convert(bool toIndex, bool batch);
 }
