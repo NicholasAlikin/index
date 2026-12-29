@@ -13,6 +13,8 @@ public:
     void Serialize(CArchive& archive) override;
     BOOL OnNewDocument() override;
     BOOL SaveModified() override;
+    void TrackTagPopup();
+    void OnCloseDocument() override;
 
 protected:
     COleServerItem* OnGetEmbeddedItem() override;
@@ -27,5 +29,6 @@ private:
     bool Commit();
     Formula draft_;
     FormulaData saved_;
+    HWND tagPopup_ = nullptr;
     bool busy_ = false;
 };

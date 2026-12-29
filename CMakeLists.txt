@@ -7,7 +7,7 @@ endif()
 
 set(CMAKE_MFC_FLAG 1)
 set(FORMULA_CORE src/core/Formula.cpp src/core/Matrix.cpp src/core/Styles.cpp src/core/Latex.cpp src/core/LatexParse.cpp
-  src/res/Profiles.rc)
+  src/core/MtefRead.cpp src/core/MtefWrite.cpp src/res/Profiles.rc)
 set(FORMULA_PALETTES src/ui/PaletteData.cpp src/ui/PaletteNames.cpp src/ui/Shortcuts.cpp)
 set(FORMULA_GRAPHICS
   src/layout/FormulaLayout.cpp src/layout/TemplateLayout.cpp src/layout/MatrixLayout.cpp src/layout/Stretch.cpp
@@ -16,7 +16,7 @@ function(add_editor target main)
   add_executable(${target} WIN32 ${main} ${FORMULA_CORE} ${FORMULA_PALETTES} ${FORMULA_GRAPHICS}
     src/ui/Editor.cpp src/ui/Palette.cpp src/ui/FormulaEdit.cpp src/ui/StyleDialog.cpp src/ui/LatexDialog.cpp
     src/ui/MatrixDialog.cpp
-    src/ole/Registration.cpp src/ole/FormulaDoc.cpp src/ole/FormulaItem.cpp src/ole/Clipboard.cpp
+    src/ole/Registration.cpp src/ole/FormulaDoc.cpp src/ole/FormulaItem.cpp src/ole/Clipboard.cpp src/ole/Exchange.cpp
     src/res/index.rc src/res/index.manifest)
   target_include_directories(${target} PRIVATE src src/res)
   set_target_properties(${target} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -33,7 +33,7 @@ enable_testing()
 add_editor(ShortcutSmoke tests/ShortcutSmoke.cpp)
 add_test(NAME Shortcuts COMMAND ShortcutSmoke)
 add_executable(FormulaTests tests/FormulaTests.cpp tests/LayoutTests.cpp tests/TemplateTests.cpp tests/LatexTests.cpp
-  tests/latex/PaletteProof.cpp ${FORMULA_CORE} ${FORMULA_GRAPHICS})
+  tests/MtefTests.cpp tests/latex/PaletteProof.cpp ${FORMULA_CORE} ${FORMULA_GRAPHICS})
 target_link_libraries(FormulaTests PRIVATE dwrite d2d1)
 target_compile_definitions(FormulaTests PRIVATE UNICODE _UNICODE INDEX_RENDER_TEST)
 target_include_directories(FormulaTests PRIVATE src src/res)

@@ -6,6 +6,7 @@
 
 int LayoutTests();
 int LatexTests();
+int MtefTests();
 void RenderPaletteProof();
 
 static int MatrixTests()
@@ -32,6 +33,13 @@ static int MatrixTests()
     const auto original = f.Data();
     CHECK(original.Valid() && Formula::Linear(original) == L"matrix{{a}{b}}{{c}{d}}");
     CHECK(FormulaData::ReadContents(original.Contents()) == original);
+    f.Move(1);
+    f.Move(2, true);
+    CHECK(f.MoveSelection(8) && Formula::Linear(f.Data()) == L"matrix{{}{b}}{{c}{da}}");
+    CHECK(f.CurrentMatrix() == spec && f.Fragment().marks[0].style == Style::Vector);
+    f.Undo();
+    CHECK(f.Data() == original);
+    f.Move(8);
     f.Tab(false);
     CHECK(!f.CurrentMatrix());
     f.Move(4); // after b
@@ -501,6 +509,41 @@ int wmain(int argc, wchar_t** argv)
     CHECK(f.Paste(fragment) && f.Data() == fragment);
     std::cout << "PASS: math styles, sizes, one-shot, overrides, undo, fragments and INDX 1 storage\n";
     std::cout << "PASS: script editing, navigation, selection, undo, UTF-16 and limits\n";
-    if (MatrixTests() || LatexTests()) return 1;
+    f.Load(L"d333s\002fd\003\001\003");
+    f.Move(4);
+    f.Move(1, true);
+    f.SetStyle(Style::Vector);
+    const auto source = f.Data(), digits = f.Fragment();
+    CHECK(!f.MoveSelection(2) && !f.MoveSelection(4) && !f.MoveSelection(-1));
+    CHECK(f.MoveSelection(10) && f.Text() == L"ds\002fd\003\001" L"333\003" && f.Fragment() == digits);
+    CHECK(f.MoveSelection(1) && f.Data() == source);
+    f.Undo();
+    CHECK(f.Fragment() == digits);
+    f.Undo();
+    CHECK(f.Data() == source && f.Caret() == 1 && f.Fragment() == digits);
+    for (wchar_t kind : {wchar_t(Tpl::op+2), wchar_t(Tpl::op+9)}) {
+        f.Load(L"xy");
+        CHECK(f.Wrap(kind));
+        const auto initial = f.Data();
+        f.Move(0);
+        f.Move(2, true);
+        CHECK(f.MoveSelection(5) && f.Data().Valid() && f.Text()[3] == L'x');
+        CHECK(f.MoveSelection(1) && f.Data().Valid() && f.Text()[1] == L'x');
+        CHECK(f.MoveSelection(0) && f.Data() == initial);
+    }
+    f.Load(L"\ue118a\004b\003\002x\003");
+    f.Move(0);
+    f.Move(5, true);
+    CHECK(f.MoveSelection(7) && f.Text() == L"\002x\ue118a\004b\003\003" && f.Data().Valid());
+    f.Load(L"\002a\003\002\002\002\002\002\002x\003\003\003\003\003\003");
+    f.Move(0);
+    f.Move(3, true);
+    CHECK(!f.MoveSelection(9) && !f.CanUndo());
+    f.Load(L"a𝑥b");
+    f.Move(1);
+    f.Move(0, true);
+    CHECK(!f.MoveSelection(2) && f.MoveSelection(4) && f.Text() == L"𝑥ba");
+    std::cout << "PASS: move selections, preserve marks, depth, undo and UTF-16 boundaries\n";
+    if (MatrixTests() || LatexTests() || MtefTests()) return 1;
     return LayoutTests();
 }

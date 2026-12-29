@@ -44,7 +44,7 @@ wchar_t Combining(wchar_t c)
 struct FormulaLayout::Template {
     struct Slot {
         int start, end;
-        double width, baseline;
+        double width, baseline, firstLineOffset;
         Bounds box;
     };
     FormulaLayout& layout;
@@ -74,6 +74,16 @@ struct FormulaLayout::Template {
         }
     }
 
+    // Measure leaves the first baseline at zero. Only the closing stop
+    // follows the last row of this slot, ignoring breaks in nested fields.
+    void CenterRows(int i = 0) {
+        auto& s = slots[i];
+        if (layout.stops_[s.end].baseline == 0) return;
+        s.firstLineOffset = axis - (s.box.top + s.box.bottom) / 2;
+        s.box.top += s.firstLineOffset;
+        s.box.bottom += s.firstLineOffset;
+    }
+
     void Include(double rightEdge, double top, double bottom) {
         width = std::max(width, rightEdge);
         bounds.top = std::min(bounds.top, top);
@@ -84,7 +94,7 @@ struct FormulaLayout::Template {
         auto& s = slots[i];
         s.baseline = y;
         for (int j = s.start; j <= s.end; ++j) layout.stops_[j].x += origin + x;
-        layout.Shift(s.start, s.end + 1, y);
+        layout.Shift(s.start, s.end + 1, y + s.firstLineOffset);
         Include(x + s.width, y + s.box.top, y + s.box.bottom);
     }
 
@@ -142,6 +152,7 @@ struct FormulaLayout::Template {
 
 void FormulaLayout::Template::Fences(int pair)
 {
+    for (int i = 0; i < count; ++i) CenterRows(i);
     const bool bra = kind == braKet;
     const wchar_t chars[] = {bra ? L'⟨' : left[pair], bra ? L'|' : L' ', bra ? L'⟩' : right[pair]};
     const auto a = slots[0].box, b = bra ? slots[1].box : a;
@@ -172,6 +183,7 @@ void FormulaLayout::Template::Fences(int pair)
 
 void FormulaLayout::Template::OperatorSign()
 {
+    CenterRows();
     const int index = (kind - op) / 5, variant = (kind - op) % 5;
     const bool side = variant >= 3;
     const double size = profile.sizes[level ? 4 : 3].Points(profile.Full());
@@ -222,6 +234,7 @@ void FormulaLayout::Template::OperatorSign()
 
 void FormulaLayout::Template::Radical()
 {
+    CenterRows();
     const auto box = slots[0].box;
     const double clearance = math ? (level || !math->displayRadicalGap ?
                                       math->radicalGap : math->displayRadicalGap) * unit : gap;
@@ -312,6 +325,7 @@ void FormulaLayout::Template::Slash()
 
 void FormulaLayout::Template::Division()
 {
+    CenterRows();
     const auto box = slots[0].box;
     const double weight = math ? unit * math->rule : stroke;
     const double needed = box.bottom - box.top + gap;
@@ -347,6 +361,7 @@ void FormulaLayout::Template::Scripts(int lower, int upper, double x, bool befor
 
 void FormulaLayout::Template::LimitsAndBraces()
 {
+    CenterRows();
     const auto& base = slots[0];
     const bool low = kind == below || (Limits(kind) && (kind - postLimits) % 3 == 1) ||
                      (Brace(kind) && (kind - brace) % 2);
@@ -379,6 +394,7 @@ void FormulaLayout::Template::LimitsAndBraces()
 
 void FormulaLayout::Template::Accent()
 {
+    CenterRows();
     const bool low = kind >= under && kind < arrow;
     const auto ch = kind >= extraAccent ? extras[kind - extraAccent]
                     : kind >= wideAccent ? std::wstring_view(L"˜^⌢⎴")[kind - wideAccent]
@@ -492,6 +508,7 @@ void FormulaLayout::Template::ArrowsWithLabels()
 
 void FormulaLayout::Template::Lines()
 {
+    CenterRows();
     const auto& base = slots[0];
     const double w = base.width, top = base.box.top, bottom = base.box.bottom;
     if (kind == negation) {

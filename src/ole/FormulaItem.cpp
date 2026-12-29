@@ -14,7 +14,11 @@ public:
         }
     }
     void Serialize(CArchive& ar) override { GetDocument()->Serialize(ar); }
-    void OnShow() override { OnOpen(); }
+    void OnShow() override
+    {
+        static_cast<FormulaDoc*>(GetDocument())->TrackTagPopup();
+        OnOpen();
+    }
     BOOL OnGetExtent(DVASPECT aspect, CSize& size) override
     {
         if (aspect != DVASPECT_CONTENT) return FALSE;

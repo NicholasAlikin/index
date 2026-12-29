@@ -23,22 +23,33 @@ RECT PixelRect(Box box, ViewTransform view)
     return {x, y, (std::max)(x+1, std::lround(b.x)), (std::max)(y+1, std::lround(b.y))};
 }
 
-CaretRects PixelCaret(const FormulaLayout& layout, const Formula& f, ViewTransform view, UINT dpi)
+static CaretRects Strokes(const FormulaLayout& layout, int pos, Box caret, ViewTransform view, UINT dpi,
+                          bool drop, bool selected)
 {
     // Both strokes are one logical screen pixel, independent of formula zoom
     // and of the fractional position of the insertion stop.
     const LONG pen = (std::max)(1, MulDiv(1, dpi, 96));
-    auto stem = PixelRect(layout.InputCaret(f), view);
+    auto stem = PixelRect(caret, view);
     stem.right = stem.left + pen;
-    const auto line = layout.InputLine(f.Caret());
-    if (!line || f.Selected()) return {stem, {}};
-    if (!layout.Stops()[f.Caret()].blank && line->Height() > 0) {
+    const auto line = layout.InputLine(pos, drop);
+    if (!line || selected) return {stem, {}};
+    if (!layout.Stops()[pos].blank && line->Height() > 0) {
         // Clear the last pixel of the whole row, including nested objects.
         stem.top = (std::min)(stem.top, LONG(std::floor(view.Screen({0, line->top}).y)) - 1);
         stem.bottom = LONG(std::ceil(view.Screen({0, line->bottom}).y)) + 1 + pen;
     }
     const auto span = PixelRect(*line, view);
     return {stem, {span.left, stem.bottom - pen, span.right, stem.bottom}};
+}
+
+CaretRects PixelCaret(const FormulaLayout& layout, const Formula& f, ViewTransform view, UINT dpi)
+{
+    return Strokes(layout, f.Caret(), layout.InputCaret(f), view, dpi, false, f.Selected());
+}
+
+CaretRects DropCaret(const FormulaLayout& layout, int position, ViewTransform view, UINT dpi)
+{
+    return Strokes(layout, position, layout.Caret(position), view, dpi, true, false);
 }
 
 namespace {

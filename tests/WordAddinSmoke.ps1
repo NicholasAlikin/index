@@ -1,5 +1,6 @@
 # Run in a fresh pwsh -STA after build.ps1 and registration of the Release editor.
-param([switch]$ReplaceClipboard, [switch]$Ribbon)
+param([switch]$ReplaceClipboard, [switch]$Ribbon, [switch]$Picker)
+if ($Picker) { $Ribbon = $true }
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'EditorDriver.ps1')
 Assert-IndexRegistration
@@ -115,7 +116,203 @@ function Invoke-RibbonEquation([string]$mode) {
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
 
-function Invoke-Equation([string]$mode, [string]$text, $existing = $null) {
+function Invoke-NumberButton([string]$name) {
+    $item = Find-RibbonItem (Find-RibbonItem (Open-IndexTab) 'Номера формул') $name
+    $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Milliseconds 400
+}
+
+function Get-TestPrompt([string]$name) {
+    for ($i=0; $i -lt 40; ++$i) {
+        $popup = [NumberMouse]::Prompt($wordId,$name)
+        if ($popup -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 250; return $popup }
+        Start-Sleep -Milliseconds 100
+    }
+    throw "Missing $name in test Word $wordId."
+}
+
+function Set-TestTag([string]$tag, [string]$button) {
+    $form = Get-TestPrompt 'Тег формулы — index'
+    $inputBox = [NumberMouse]::Control($form,'EDIT','')
+    if ([NumberMouse]::Focus() -ne $inputBox) {
+        throw "Expected tag focus $inputBox, got $([NumberMouse]::Focus())."
+    }
+    [IndexSmoke]::SetText($inputBox,$tag)
+    Start-Sleep -Milliseconds 200
+    if ($button -ne 'Esc') { Save-WindowCapture $form 'word-tag.png' }
+    [IndexSmoke]::PostKey($inputBox,@{ F9=120; Enter=13; Esc=27 }[$button])
+    for ($i=0; $i -lt 40 -and [IndexSmoke]::IsWindow($form); ++$i) { Start-Sleep -Milliseconds 100 }
+    if ([IndexSmoke]::IsWindow($form)) { throw "Tag popup did not close on $button for $tag." }
+}
+
+function Test-Picker {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class NumberMouse {
+    [DllImport("user32")] static extern bool GetGUIThreadInfo(uint thread, ref Info info);
+    [StructLayout(LayoutKind.Sequential)]
+    struct Info {
+        internal int size, flags;
+        internal IntPtr active, focus, capture, menu, move, caret;
+        internal int left, top, right, bottom;
+    }
+    public static IntPtr Focus() {
+        var info = new Info { size = Marshal.SizeOf(typeof(Info)) };
+        if (!GetGUIThreadInfo(0, ref info)) throw new Exception("No foreground thread");
+        return info.focus;
+    }
+    [DllImport("user32")] static extern bool PostMessage(IntPtr w,int msg,int a,int b);
+    [DllImport("user32")] static extern bool ScreenToClient(IntPtr w,ref Point p);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr w,out int pid);
+    [DllImport("user32")] static extern bool EnumChildWindows(IntPtr w,Visit callback,IntPtr data);
+    [DllImport("user32")] static extern int GetClassName(IntPtr w,StringBuilder name,int n);
+    [DllImport("user32")] static extern bool EnumWindows(Visit callback,IntPtr data);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int n);
+    [DllImport("user32",CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr w,int msg,int n,StringBuilder text,int flags,int ms,out IntPtr result);
+    public static IntPtr Prompt(int pid,string title) {
+        IntPtr found=IntPtr.Zero;
+        EnumWindows((w,d) => {
+            int owner;
+            GetWindowThreadProcessId(w,out owner);
+            if (owner!=pid || !IsWindowVisible(w)) return true;
+            var name=new StringBuilder(256);
+            GetWindowText(w,name,256);
+            if (name.ToString()==title) found=w;
+            return found==IntPtr.Zero;
+        },IntPtr.Zero);
+        return found;
+    }
+    public static IntPtr Control(IntPtr form,string kind,string caption) {
+        if (form==IntPtr.Zero) throw new Exception("Test window missing");
+        IntPtr found=IntPtr.Zero;
+        EnumChildWindows(form,(w,d) => {
+            var name=new StringBuilder(256);
+            GetClassName(w,name,256);
+            if (!name.ToString().Contains("."+kind+".") || !IsWindowVisible(w)) return true;
+            IntPtr result;
+            if (caption.Length>0) {
+                SendMessageTimeout(w,13,256,name,2,1000,out result);
+                if (name.ToString()!=caption) return true;
+            }
+            found=w;
+            return false;
+        },IntPtr.Zero);
+        if (found==IntPtr.Zero) throw new Exception("No " + kind + " " + caption);
+        return found;
+    }
+    public static void Push(IntPtr form,string caption) { PostMessage(Control(form,"BUTTON",caption),245,0,0); }
+    delegate bool Visit(IntPtr w,IntPtr data);
+    struct Point { public int x,y; }
+    public static IntPtr Pane(IntPtr frame,int pid) {
+        IntPtr pane=IntPtr.Zero;
+        EnumChildWindows(frame, (w,d) => {
+            var name=new StringBuilder(128);
+            GetClassName(w,name,128);
+            if(name.ToString()=="_WwG") pane=w;
+            return pane==IntPtr.Zero;
+        },IntPtr.Zero);
+        int owner;
+        GetWindowThreadProcessId(pane,out owner);
+        if (pane==IntPtr.Zero || owner!=pid) throw new Exception("Test pane missing");
+        return pane;
+    }
+    public static void Click(IntPtr frame,int pid,int x,int y,bool right,bool twice=true) {
+        IntPtr pane=Pane(frame,pid);
+        Point p=new Point { x=x,y=y };
+        if (!ScreenToClient(pane,ref p)) throw new Exception("Test pane missing");
+        int pos=p.x+(p.y<<16);
+        Console.WriteLine("Test Word pane " + pane + " at " + p.x + "," + p.y);
+        if(right) {
+            PostMessage(pane,516,2,pos);
+            PostMessage(pane,517,0,pos);
+        } else {
+            PostMessage(pane,513,1,pos);
+            PostMessage(pane,514,0,pos);
+            if(twice) {
+                PostMessage(pane,515,1,pos);
+                PostMessage(pane,514,0,pos);
+            }
+        }
+    }
+}
+'@
+    $win = $doc.ActiveWindow
+    $frame = [IntPtr]$win.Hwnd
+    $word.Selection.TypeText("См. здесь.")
+    $word.Selection.TypeParagraph()
+    Invoke-Equation right 'x=1'
+    $word.Selection.TypeParagraph()
+    Invoke-NumberButton 'Теги'
+    if (!@($doc.Variables | Where-Object Name -eq 'IndexEquationTags').Count) { throw 'Tag switch failed.' }
+    Write-Host "Tags enabled. Frame $frame"
+    Invoke-NumberButton 'Вставить номер'
+    Set-TestTag 'eq:баланс' 'Enter'
+    $doc.Range(4,4).Select()
+    Invoke-NumberButton 'Вставить ссылку…'
+    $form = Get-TestPrompt 'Ссылка на формулу — index'
+    [IndexSmoke]::SetText([NumberMouse]::Control($form,'EDIT',''),'БАЛАНС')
+    Start-Sleep -Milliseconds 400
+    Save-WindowCapture $form 'word-reference.png'
+    [NumberMouse]::Push($form,'Вставить')
+    Start-Sleep -Milliseconds 450
+    if ($doc.Fields.Item(1).Result.Text -ne '(2)' -or $doc.Fields.Item(1).Type -ne 3) { throw 'Failed tag search.' }
+    Write-Host 'PASS: picker inserted REF via tag.'
+    $doc.Range(0,0).Select()
+    Invoke-NumberButton 'Вставить ссылку…'
+    $form = Get-TestPrompt 'Ссылка на формулу — index'
+    [NumberMouse]::Push($form,'Скрыть список')
+    Start-Sleep -Milliseconds 350
+    $oldDpi = [IndexSmoke]::SetThreadDpiAwarenessContext([IntPtr](-4))
+    try {
+        $number = @($doc.InlineShapes.Item(1).Range.Paragraphs.First.Range.Fields | Where-Object Type -eq 35)[0].Result
+        $x = $y = $w = $h = 0
+        $win.GetPoint([ref]$x,[ref]$y,[ref]$w,[ref]$h,$number)
+        [NumberMouse]::Click($frame,$wordId,$x+$w/2,$y+$h/2,$false)
+        Start-Sleep -Milliseconds 700
+        if ($doc.Fields.Item(1).Result.Text -ne '(1)' -or $doc.Fields.Item(1).Type -ne 3) {
+            throw "Failed document double click. Selection $($word.Selection.Start). Target $($number.Start)."
+        }
+        Write-Host 'PASS: double click inserted REF at original point.'
+        $win.GetPoint([ref]$x,[ref]$y,[ref]$w,[ref]$h,$number)
+        [NumberMouse]::Click($frame,$wordId,$x+$w/2,$y+$h/2,$true)
+        $popup = Get-TestPrompt 'Тег формулы — index'
+        $inputBox = [NumberMouse]::Control($popup,'EDIT','')
+        foreach ($bad in 'с пробелом',('x'*49),'EQ:БАЛАНС') {
+            [IndexSmoke]::SetText($inputBox,$bad)
+            [IndexSmoke]::PostKey($inputBox,13)
+            Start-Sleep -Milliseconds 250
+            if (![IndexSmoke]::IsWindow($popup) -or [NumberMouse]::Focus() -ne $inputBox) {
+                throw "Popup accepted invalid tag '$bad'."
+            }
+        }
+        Set-TestTag 'eq:кинетика' 'Enter'
+        if (!@($doc.Variables | Where-Object Value -eq 'eq:кинетика').Count) { throw 'Missing tag after right click.' }
+        [NumberMouse]::Click($frame,$wordId,$x+$w/2,$y+$h/2,$true)
+        Set-TestTag 'eq:отмена' 'Esc'
+        if (!@($doc.Variables | Where-Object Value -eq 'eq:кинетика').Count) { throw 'Esc changed the tag.' }
+        Write-Host 'PASS: set tag from number.'
+    } finally { [void][IndexSmoke]::SetThreadDpiAwarenessContext($oldDpi) }
+    $end = $doc.Content.End - 1
+    $doc.Range($end,$end).Select()
+    $word.Selection.TypeParagraph()
+    Invoke-Equation left 'y=2' -Tag 'eq:длина'
+    $word.Selection.TypeParagraph()
+    Invoke-Equation right 'z=3' -Tag 'eq:ширина'
+    [IndexWord.Smoke]::VerifyTags($word)
+    Invoke-Equation reopen 'z=3' $doc.InlineShapes.Item(3)
+    $end = $doc.Content.End - 1
+    $doc.Range($end,$end).Select()
+    $word.Selection.TypeParagraph()
+    Invoke-Equation right 't=4' -Dismiss
+    if (@($doc.Variables | Where-Object Name -like 'IndexTag_*').Count -ne 4) {
+        throw 'Dismissing the popup created a tag.'
+    }
+}
+
+function Invoke-Equation([string]$mode, [string]$text, $existing = $null, [string]$Tag = '', [switch]$Dismiss) {
     $current = Get-TestEditor
     Write-Host "Testing $mode '$text', PID $wordId, Ribbon=$Ribbon"
     if (($word.Visible -and !$Ribbon) -or $word.Documents.Count -ne 1 -or $current -ne [IntPtr]::Zero) {
@@ -138,18 +335,75 @@ function Invoke-Equation([string]$mode, [string]$text, $existing = $null) {
         }
     }
     try {
+        if ($Picker) {
+            if ($Tag -or $Dismiss) {
+                $popup = Get-TestPrompt 'Тег формулы — index'
+                if ([NumberMouse]::Focus() -ne $edit) {
+                    throw "Expected editor focus $edit, got $([NumberMouse]::Focus())."
+                }
+                $oldDpi = [IndexSmoke]::SetThreadDpiAwarenessContext([IntPtr](-4))
+                try {
+                    $last = $doc.InlineShapes.Item($doc.InlineShapes.Count)
+                    $number = @($last.Range.Paragraphs.First.Range.Fields | Where-Object Type -eq 35)[0].Result
+                    $x = $y = $w = $h = 0
+                    $doc.ActiveWindow.GetPoint([ref]$x,[ref]$y,[ref]$w,[ref]$h,$number)
+                    $rect = [int[]]::new(4)
+                    if (![IndexSmoke]::GetWindowRect($popup,$rect) -or $rect[0] -gt $x+$w -or $rect[2] -lt $x -or
+                        [Math]::Min([Math]::Abs($rect[1]-$y-$h),[Math]::Abs($rect[3]-$y)) -gt $h) {
+                        throw "Tag popup $rect away from number at $x $y $w $h."
+                    }
+                } finally { [void][IndexSmoke]::SetThreadDpiAwarenessContext($oldDpi) }
+            } elseif ([NumberMouse]::Prompt($wordId,'Тег формулы — index') -ne [IntPtr]::Zero) {
+                throw "Unexpected popup for $mode."
+            }
+        }
         if (!$existing) {
             if ([IndexSmoke]::Read($edit) -cne '') { throw 'Expected a new blank formula.' }
             [IndexSmoke]::Type($edit, $text)
         }
         if ([IndexSmoke]::Read($edit) -cne $text) { throw "Expected '$text' in $mode." }
         $commit = !$existing
+        if ($Tag -or $Dismiss) {
+            [IndexSmoke]::PostCommand($edit,32771)
+            Start-Sleep -Milliseconds 550
+            if ([NumberMouse]::Focus() -ne $edit -or ![IndexSmoke]::IsWindowVisible($popup)) {
+                throw 'Ctrl+S changed popup or focus.'
+            }
+        }
+        if ($Dismiss) {
+            $wordFrame = [IndexSmoke]::Root([IntPtr]$doc.ActiveWindow.Hwnd)
+            # Activate the verified test frame without sending global keys or clicks.
+            $pane = [NumberMouse]::Pane($wordFrame,$wordId)
+            [Windows.Automation.AutomationElement]::FromHandle($pane).SetFocus()
+            for ($i=0; $i -lt 30; ++$i) {
+                Start-Sleep -Milliseconds 100
+                $actual = [IndexSmoke]::Root([NumberMouse]::Focus())
+                if ($actual -eq $wordFrame) { break }
+            }
+            if ($actual -ne $wordFrame) {
+                throw "Expected focus in Word frame $wordFrame. Got $actual, editor $frame, popup $popup."
+            }
+            Write-Host 'PASS: switching to Word keeps document focus.'
+            $oldDpi = [IndexSmoke]::SetThreadDpiAwarenessContext([IntPtr](-4))
+            try { [NumberMouse]::Click($wordFrame,$wordId,$x+$w/2,$y+$h/2,$false,$false) }
+            finally { [void][IndexSmoke]::SetThreadDpiAwarenessContext($oldDpi) }
+            Start-Sleep -Milliseconds 350
+            if ([IndexSmoke]::IsWindow($popup)) { throw 'Click in Word did not dismiss popup.' }
+            Write-Host 'PASS: click in Word dismisses popup.'
+        }
     } finally {
         [IndexSmoke]::Finish($edit, $commit)
         $timer.Restart()
         while ([IndexSmoke]::IsWindow($frame)) {
             if ($timer.ElapsedMilliseconds -gt 10000) { throw 'Editor did not close.' }
             Start-Sleep -Milliseconds 20
+        }
+    }
+    if ($Tag) { Set-TestTag $Tag 'F9' }
+    if ($Picker -and !$Tag) {
+        Start-Sleep -Milliseconds 250
+        if ([NumberMouse]::Prompt($wordId,'Тег формулы — index') -ne [IntPtr]::Zero) {
+            throw "Unexpected popup after closing $mode."
         }
     }
 }
@@ -206,6 +460,7 @@ try {
         if (!$word.COMAddIns.Item('Index.WordAddin').Connect) { throw 'Index.WordAddin not connected.' }
         $word.Visible = $true
         Start-Sleep -Milliseconds 800
+        if ($Picker) { Test-Picker; return }
         Test-ShortcutSwitch
     }
     Invoke-Equation right 'a=b'
@@ -237,6 +492,7 @@ try {
     $doc = $word.Documents.Open($path, $false, $false, $false)
     Assert-Numbers 2
     foreach ($i in 1, 2) { Invoke-Equation reopen 'a=b' $doc.InlineShapes.Item($i) }
+    [IndexWord.Smoke]::DeleteEquation($word)
     $doc.Close(0)
     $doc = $null
     Write-Host "PASS numbered paragraph copy, delete, field updates and reopen. $path"

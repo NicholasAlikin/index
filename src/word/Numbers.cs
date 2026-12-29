@@ -20,7 +20,7 @@ namespace IndexWord
         static readonly Regex NumberCode = new Regex(@"\x13\s*SEQ\s+(""IndexEqS[0-9a-f]{8}\x13|IndexEquation\b(?!\s+\\r\b))", FieldOptions);
         static readonly Regex OtherField = new Regex(@"\x13(?!\s*(?:SEQ\b|STYLEREF\b|=))", FieldOptions);
         static readonly Regex ResetCode = new Regex(@"\x13\s*SEQ\s+(IndexChapter|IndexSection|IndexEquation)\s+(?:\\r\s+(\d+)\s+)?\\h\b", FieldOptions);
-        static readonly Regex ReferenceCode = new Regex(@"^\s*REF\s+IndexEq[0-9a-f]{32}\b", FieldOptions);
+        static readonly Regex ReferenceCode = new Regex(@"^\s*REF\s+(IndexEqF?[0-9a-f]{32})\b", FieldOptions);
 
         internal static bool Valid(string pattern)
         {
@@ -182,20 +182,35 @@ namespace IndexWord
             return range;
         }
 
-        internal static Word.Range Insert(Word.Range point)
+        internal static Word.Field Insert(Word.Range point)
         {
-            return Whole(Number(Pattern(point.Document)).Add(point));
+            return Number(Pattern(point.Document)).Add(point);
+        }
+
+        internal static bool IsNumber(Word.Field field)
+        {
+            if (field.Type != Word.WdFieldType.wdFieldQuote) return false;
+            string text = Instructions(field);
+            return NumberCode.IsMatch(text) && !ResetCode.IsMatch(text);
+        }
+
+        internal static Word.Field At(Word.Range point)
+        {
+            if (point.StoryType != Word.WdStoryType.wdMainTextStory) return null;
+            foreach (Word.Field field in point.Paragraphs.First.Range.Fields)
+            {
+                if (!IsNumber(field)) continue;
+                var range = Whole(field);
+                if (point.Start >= range.Start && point.End <= range.End) return field;
+            }
+            return null;
         }
 
         internal static List<Word.Field> List(Word.Document doc)
         {
             var numbers = new List<Word.Field>();
             foreach (Word.Field f in doc.Fields)
-            {
-                if (f.Type != Word.WdFieldType.wdFieldQuote) continue;
-                string text = Instructions(f);
-                if (NumberCode.IsMatch(text) && !ResetCode.IsMatch(text)) numbers.Add(f);
-            }
+                if (IsNumber(f)) numbers.Add(f);
             return numbers;
         }
 
@@ -223,7 +238,22 @@ namespace IndexWord
                 else if (f.Type == Word.WdFieldType.wdFieldRef && ReferenceCode.IsMatch(f.Code.Text))
                     links.Add(f);
             }
-            foreach (Word.Field link in links) link.Update();
+            foreach (Word.Field link in links)
+            {
+                string name = ReferenceCode.Match(link.Code.Text).Groups[1].Value;
+                // Word handles a deleted bookmark itself. A display can also
+                // lose just the OLE object while its number remains in place.
+                if (doc.Bookmarks.Exists(name))
+                {
+                    var target = doc.Bookmarks[name].Range;
+                    if (target.Start == target.End || (name.Length == 40 && !HasEquation(target)))
+                    {
+                        link.Result.Text = "Ошибка! Источник ссылки не найден.";
+                        continue;
+                    }
+                }
+                link.Update();
+            }
         }
 
         internal static void Format(Word.Range selection, string pattern, int scope)
@@ -298,23 +328,39 @@ namespace IndexWord
             Update(doc);
         }
 
+        static bool HasEquation(Word.Range number)
+        {
+            foreach (Word.InlineShape shape in number.Paragraphs.First.Range.InlineShapes)
+                if (shape.Type == Word.WdInlineShapeType.wdInlineShapeEmbeddedOLEObject &&
+                    (String.Equals(shape.OLEFormat.ProgID, "Equation.index.1", StringComparison.OrdinalIgnoreCase) ||
+                     String.Equals(shape.OLEFormat.ProgID, "Equation.DSMT4", StringComparison.OrdinalIgnoreCase)))
+                    return true;
+            return false;
+        }
+
+        internal static string Identity(Word.Field field, bool create)
+        {
+            Word.Range number = Whole(field);
+            foreach (Word.Bookmark bookmark in number.Bookmarks)
+                if (ReferenceCode.IsMatch("REF " + bookmark.Name) &&
+                    bookmark.Start == number.Start && bookmark.End == number.End)
+                    return bookmark.Name;
+            if (!create) return null;
+            // 39 characters for a standalone number, 40 for a numbered display.
+            string name = Bookmark + (HasEquation(number) ? "F" : "") + Guid.NewGuid().ToString("N");
+            number.Document.Bookmarks.Add(name, number);
+            return name;
+        }
+
         internal static void Reference(Word.Range point, Word.Field target)
         {
-            Word.Document doc = point.Document;
+            if (point.Document != target.Result.Document || !IsNumber(target))
+                throw new InvalidOperationException("Номер больше недоступен. Выберите формулу заново.");
             Word.Range number = Whole(target);
             point.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
             if (point.Start > number.Start && point.Start < number.End)
                 throw new InvalidOperationException("Поместите курсор за пределами номера.");
-            string name = null;
-            foreach (Word.Bookmark bookmark in number.Bookmarks)
-                if (ReferenceCode.IsMatch("REF " + bookmark.Name) &&
-                    bookmark.Start == number.Start && bookmark.End == number.End)
-                    name = bookmark.Name;
-            if (name == null)
-            {
-                name = Bookmark + Guid.NewGuid().ToString("N");
-                doc.Bookmarks.Add(name, number);
-            }
+            string name = Identity(target, true);
             Word.Range caret = Whole(new Code("REF " + name + @" \h").Add(point));
             caret.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
             caret.Select();

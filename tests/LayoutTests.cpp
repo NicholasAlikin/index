@@ -42,6 +42,25 @@ int Geometry()
 {
     Fixture fonts;
     Formula f;
+    for (auto sample : {L"aαa", L"aβa", L"aλa", L"xπx", L"xΩx"}) {
+        f.Load(sample);
+        const auto mixed = Render::Layout(f.Data());
+        double width = 0;
+        for (const auto& run : mixed.Runs())
+            for (float step : run.glyphs.advances) width += step;
+        CHECK(Near(mixed.Advance(), width));
+    }
+    for (wchar_t sign : std::wstring_view(L"+-−±×÷⋅")) {
+        f.Load(std::wstring(L"x") + sign);
+        const auto partial = Render::Layout(f.Data());
+        CHECK(partial.Runs().back().origin.x > partial.Stops()[1].x);
+        CHECK(f.Insert(L"y"));
+        const auto full = Render::Layout(f.Data());
+        CHECK(Near(partial.Runs().back().origin.x, full.Runs()[1].origin.x));
+        f.Load(std::wstring(L"(") + sign + L"x");
+        const auto unary = Render::Layout(f.Data());
+        for (const auto& run : unary.Runs()) CHECK(Near(run.origin.x, unary.Stops()[run.first].x));
+    }
     f.Load(L"f");
     const FormulaLayout single(f.Data(), fonts);
     CHECK(Near(single.Advance(), 7) && Near(single.Ink().Width(), 9.8));
@@ -63,6 +82,25 @@ int Geometry()
     f.Load(L"a\nb");
     const FormulaLayout simple(f.Data(), fonts);
     CHECK(Near(simple.Stops()[2].baseline - simple.Stops()[0].baseline, 21));
+    for (wchar_t kind : {Tpl::fence, wchar_t(Tpl::fence + 10), Tpl::halfFence, Tpl::op,
+                         wchar_t(Tpl::op + 5), wchar_t(Tpl::op + 50), Tpl::root, Tpl::accent, Tpl::frame}) {
+        for (int lines : {2, 3}) {
+            f.Load(kind + std::wstring(lines - 1, L'\n') + Formula::close);
+            const auto block = Render::Layout(f.Data());
+            CHECK(Near((block.Cell(1).top + block.Cell(lines).bottom) / 2, block.Axis()));
+            for (int i = 1; i <= lines; ++i)
+                CHECK(block.Hit(block.Cell(i).Center()) == i);
+        }
+    }
+    f.Load({Tpl::braKet, L'a', L'\n', L'b', Formula::separator, L'c', Formula::close});
+    const FormulaLayout braKet(f.Data(), fonts);
+    CHECK(Near((braKet.Stops()[1].baseline + braKet.Stops()[3].baseline) / 2, braKet.Stops()[5].baseline));
+    f.Load({L'x', Formula::sub, L'a', Formula::close});
+    const FormulaLayout sub(f.Data(), fonts);
+    f.Load({L'x', Formula::sub, L'a', L'\n', L'b', Formula::close});
+    const FormulaLayout multiSub(f.Data(), fonts);
+    CHECK(Near(multiSub.Stops()[2].baseline - multiSub.Baseline(), sub.Stops()[2].baseline - sub.Baseline()));
+    CHECK(multiSub.Stops()[4].baseline > multiSub.Stops()[2].baseline);
     f.Load(L"\ue118\004\003\n");
     const FormulaLayout blank(f.Data(), fonts);
     for (int i : {1,2,4}) {

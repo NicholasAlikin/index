@@ -1,6 +1,7 @@
 #include "ole/FormulaDoc.h"
 #include "ui/Editor.h"
 #include "ole/Registration.h"
+#include "ole/Exchange.h"
 #include "res/resource.h"
 #include <shellapi.h>
 
@@ -106,6 +107,10 @@ public:
         CString arg(m_lpCmdLine);
         arg.Trim().MakeLower();
         if (!arg.IsEmpty() && arg[0] == L'/') arg.SetAt(0, L'-');
+        if (arg == L"-to-index" || arg == L"-to-mathtype") {
+            status_ = AfxOleInit() ? Exchange::Convert(arg == L"-to-index") : ERROR_DLL_INIT_FAILED;
+            return FALSE;
+        }
         if (arg == L"-preferences") {
             if (!Profile::EnsurePreferences(Profile::PreferencesPath())) status_ = ERROR_WRITE_FAULT;
             return FALSE;

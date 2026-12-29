@@ -25,12 +25,17 @@ protected:
     afx_msg void OnLButtonDblClk(UINT flags, CPoint point);
     afx_msg void OnLButtonUp(UINT flags, CPoint point);
     afx_msg void OnMouseMove(UINT flags, CPoint point);
+    afx_msg void OnCaptureChanged(CWnd* window);
     afx_msg void OnContextMenu(CWnd*, CPoint point);
     DECLARE_MESSAGE_MAP()
 
 private:
     void Paint(CDC& dc, CRect area);
     void ResetBlink(bool visible);
+    int DropTarget(CPoint point) const;
+    enum class Drag { None, Pressed, Moving } drag_ = Drag::None;
+    CPoint press_{};
+    int drop_ = -1;
     void Paste();
     Formula* formula_ = nullptr;  // owned by FormulaDoc
     FormulaLayout layout_;

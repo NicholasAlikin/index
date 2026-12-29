@@ -32,6 +32,7 @@ BEGIN_MESSAGE_MAP(FormulaEdit, CWnd)
     ON_WM_LBUTTONDBLCLK()
     ON_WM_LBUTTONUP()
     ON_WM_MOUSEMOVE()
+    ON_WM_CAPTURECHANGED()
     ON_WM_CONTEXTMENU()
 END_MESSAGE_MAP()
 
@@ -50,6 +51,7 @@ void FormulaEdit::SetScale(int dpiZoom)
 
 void FormulaEdit::Refresh(bool rebuild)
 {
+    if (drag_ != Drag::None && GetCapture() == this) ReleaseCapture();
     if (!scale_) return;
     if (rebuild || layout_.Stops().empty()) {
         try {
@@ -128,6 +130,15 @@ void FormulaEdit::Paint(CDC& dc, CRect area)
         return;
     }
     Render::DrawScreen(dc.GetSafeHdc(), area, layout_, View(), formula_, caretVisible_ ? &caret_ : nullptr);
+    if (drop_ >= 0) {
+        const auto [stem, line] = Render::DropCaret(layout_, drop_, View(), ::GetDpiForWindow(m_hWnd));
+        const LONG width = stem.right - stem.left, dash = width * 2;
+        const COLORREF ink = ::GetSysColor(COLOR_WINDOWTEXT);
+        for (LONG y = stem.top; y < stem.bottom; y += 2 * dash)
+            dc.FillSolidRect(stem.left, y, width, (std::min)(dash, stem.bottom - y), ink);
+        for (LONG x = line.left; x < line.right; x += 2 * dash)
+            dc.FillSolidRect(x, line.top, (std::min)(dash, line.right - x), width, ink);
+    }
 }
 
 void FormulaEdit::OnPaint()
@@ -163,6 +174,7 @@ void FormulaEdit::OnSetFocus(CWnd* oldWindow)
 
 void FormulaEdit::OnKillFocus(CWnd* newWindow)
 {
+    if (GetCapture() == this) ReleaseCapture();
     high_ = 0;
     ResetBlink(false);
     GetParent()->SendMessage(WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(), EN_KILLFOCUS), reinterpret_cast<LPARAM>(m_hWnd));
@@ -249,6 +261,16 @@ void FormulaEdit::Place(CPoint point, bool extend)
 
 void FormulaEdit::OnLButtonDown(UINT flags, CPoint point)
 {
+    SetFocus();
+    if (em_ && !(flags & MK_SHIFT) && formula_->Selected()) {
+        for (auto box : layout_.SelectionBoxes(*formula_)) {
+            if (!CRect(Render::PixelRect(box, View())).PtInRect(point)) continue;
+            press_ = point;
+            drag_ = Drag::Pressed;
+            SetCapture();
+            return;
+        }
+    }
     Place(point, (flags & MK_SHIFT) != 0);
     SetCapture();
 }
@@ -262,14 +284,49 @@ void FormulaEdit::OnLButtonDblClk(UINT, CPoint point)
     Refresh(false);
 }
 
-void FormulaEdit::OnMouseMove(UINT flags, CPoint point)
+int FormulaEdit::DropTarget(CPoint point) const
 {
-    if ((flags & MK_LBUTTON) && GetCapture() == this) Place(point, true);
+    CRect client;
+    GetClientRect(client);
+    if (!em_ || !client.PtInRect(point)) return -1;
+    const int pos = layout_.Hit(View().Logical({double(point.x), double(point.y)}));
+    return formula_->CanMoveSelection(pos) ? pos : -1;
 }
 
-void FormulaEdit::OnLButtonUp(UINT, CPoint)
+void FormulaEdit::OnMouseMove(UINT flags, CPoint point)
 {
-    if (GetCapture() == this) ReleaseCapture();
+    if (!(flags & MK_LBUTTON) || GetCapture() != this) return;
+    if (drag_ == Drag::None) return Place(point, true);
+    if (drag_ == Drag::Pressed) {
+        const auto dpi = ::GetDpiForWindow(m_hWnd);
+        if (std::abs(point.x - press_.x) < ::GetSystemMetricsForDpi(SM_CXDRAG, dpi) &&
+            std::abs(point.y - press_.y) < ::GetSystemMetricsForDpi(SM_CYDRAG, dpi)) return;
+        drag_ = Drag::Moving;
+    }
+    const int pos = DropTarget(point);
+    ::SetCursor(::LoadCursor(nullptr, pos < 0 ? IDC_NO : IDC_ARROW));
+    if (pos == drop_) return;
+    drop_ = pos;
+    Invalidate(FALSE);
+}
+
+void FormulaEdit::OnLButtonUp(UINT, CPoint point)
+{
+    if (GetCapture() != this) return;
+    const Drag action = drag_;
+    ReleaseCapture();
+    if (action == Drag::Pressed) Place(press_, false);
+    if (action == Drag::Moving && formula_->MoveSelection(DropTarget(point))) Refresh();
+}
+
+void FormulaEdit::OnCaptureChanged(CWnd* window)
+{
+    drag_ = Drag::None;
+    if (drop_ >= 0) {
+        drop_ = -1;
+        Invalidate(FALSE);
+    }
+    CWnd::OnCaptureChanged(window);
 }
 
 void FormulaEdit::OnContextMenu(CWnd*, CPoint point)
@@ -296,6 +353,13 @@ void FormulaEdit::Paste()
     }
     const auto text = readText();
     ::CloseClipboard();
+    Mtef::Import mt;
+    if (ReadMathType(mt)) {
+        if (mt.error.empty() && !formula_->Paste(mt.data))
+            mt.error = L"При вставке будет превышена допустимая длина или глубина формулы.";
+        if (!mt.error.empty()) MessageBox(mt.error.c_str(),L"MathType → index",MB_ICONWARNING);
+        return;
+    }
     std::wstring normalized;
     for (size_t i = 0; i < text.size(); ++i) {
         if (text[i] == L'\r') {

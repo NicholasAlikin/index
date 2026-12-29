@@ -49,6 +49,52 @@ public class TestWindow {
     } finally { [void][IndexSmoke]::SetThreadDpiAwarenessContext($dpiContext) }
 }
 
+function Test-Drag([IntPtr]$edit) {
+    [IndexSmoke]::Replace($edit, 'd')
+    $start = [IndexSmoke]::Caret($edit)
+    [IndexSmoke]::Type($edit,'333')
+    $end = [IndexSmoke]::Caret($edit)
+    [IndexSmoke]::Type($edit,'s')
+    [IndexSmoke]::Ctrl($edit,'J')
+    $lower = [IndexSmoke]::Caret($edit)
+    [IndexSmoke]::Key($edit,9)
+    [IndexSmoke]::Type($edit,'fd')
+    $fromX = ($start[0]+$end[0])/2
+    $fromY = ($start[1]+$start[3])/2
+    $toY = ($lower[1]+$lower[3])/2
+    [IndexSmoke]::Click($edit,$start[0],$fromY)
+    [IndexSmoke]::Extend($edit,$end)
+    $original = [IndexSmoke]::Read($edit)
+    [IndexSmoke]::Mouse($edit,513,$fromX,$fromY)
+    try {
+        [IndexSmoke]::Mouse($edit,512,$lower[0],$toY)
+        if ($Capture) { Save-EditorCapture $edit 'drag-index.png' }
+        if ([IndexSmoke]::Read($edit) -cne $original) { throw 'Moved before release.' }
+    } finally { [IndexSmoke]::Mouse($edit,514,$lower[0],$toY) }
+    if ([IndexSmoke]::Read($edit) -cne 'ds_{333}^{fd}') { throw "Drop failed: $([IndexSmoke]::Read($edit))" }
+    if ($Capture) { Save-EditorCapture $edit 'drag-result.png' }
+    $scriptX = $lower[0] - ($end[0]-$start[0])*0.75
+    [IndexSmoke]::Mouse($edit,513,$scriptX,$toY)
+    try {
+        [IndexSmoke]::Mouse($edit,512,$start[0],$fromY)
+        if ($Capture) { Save-EditorCapture $edit 'drag-line.png' }
+    } finally { [IndexSmoke]::Mouse($edit,514,$start[0],$fromY) }
+    if ([IndexSmoke]::Read($edit) -cne $original) { throw 'Return to baseline failed.' }
+    [IndexSmoke]::Ctrl($edit,'Z')
+    [IndexSmoke]::Ctrl($edit,'Z')
+    if ([IndexSmoke]::Read($edit) -cne $original) { throw 'Drop undo failed.' }
+    [IndexSmoke]::Mouse($edit,513,$fromX,$fromY)
+    [IndexSmoke]::Mouse($edit,512,$lower[0],$toY)
+    [IndexSmoke]::Mouse($edit,514,-20,-20)
+    [IndexSmoke]::Type($edit,'7')
+    if ([IndexSmoke]::Read($edit) -cne 'd7s_{}^{fd}') { throw 'Drop outside changed the selection.' }
+    Write-Host 'PASS: drag to a subscript, undo and cancel outside.'
+    if ($Capture) {
+        [IndexSmoke]::Replace($edit,"aαa`raβa`raλa`rx+")
+        Save-EditorCapture $edit 'greek-spacing.png'
+    }
+}
+
 function Test-EditorActions([IntPtr]$edit) {
     if ([IndexSmoke]::Pane($edit,1002) -ne [IntPtr]::Zero -or [IndexSmoke]::Pane($edit,1003) -ne [IntPtr]::Zero) {
         throw 'Unexpected action buttons.'
@@ -374,7 +420,7 @@ foreach ($attempt in 1,2) {
         Write-Host "DPI $([IndexSmoke]::GetDpiForWindow($edit)), $editorExe"
         if ($attempt -eq 1) { Test-Caret $edit }
         Set-TestSize $edit '14'
-        if ($attempt -eq 1) { Test-EditorActions $edit; Test-Backspace $edit }
+        if ($attempt -eq 1) { Test-EditorActions $edit; Test-Backspace $edit; Test-Drag $edit }
         $sample = "x$([char]0x1D62) + $([char]0x03B2)$([char]0xB2) = 42"
         [IndexSmoke]::Replace($edit, $sample)
         if ([IndexSmoke]::Read($edit) -cne $sample) { throw 'Unexpected text.' }

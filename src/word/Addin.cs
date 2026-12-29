@@ -22,6 +22,7 @@ namespace IndexWord
         [DispId(5)] string KeysLabel(Office.IRibbonControl control);
         [DispId(6)] void SwitchKeys(Office.IRibbonControl control);
         [DispId(7)] string KeysTip(Office.IRibbonControl control);
+        [DispId(8)] string ReferenceLabel(Office.IRibbonControl control);
     }
 
     [ComVisible(true), Guid("F1BF13B0-A688-45D6-87C1-706FBEF4D22A")]
@@ -32,40 +33,102 @@ namespace IndexWord
         Word.Application app;
         Office.IRibbonUI ribbon;
         WordShortcuts shortcuts;
+        ReferencePicker picker;
+        TagPopup tagPopup;
+        bool useTags;
 
         public void OnConnection(object application, ext_ConnectMode mode, object addin, ref Array custom)
         {
             app = (Word.Application)application;
             shortcuts = new WordShortcuts(app, Execute);
             app.WindowActivate += Activated;
+            app.WindowBeforeRightClick += RightClick;
+            app.DocumentBeforeClose += Closing;
         }
 
         void Disconnect()
         {
             if (shortcuts == null) return;
+            CloseTag();
+            ClosePicker();
             shortcuts.Dispose();
             shortcuts = null;
             ribbon = null;
-            try { app.WindowActivate -= Activated; }
+            try
+            {
+                app.WindowActivate -= Activated;
+                app.WindowBeforeRightClick -= RightClick;
+                app.DocumentBeforeClose -= Closing;
+            }
             catch (COMException) { }
             app = null;
         }
 
         public void OnDisconnection(ext_DisconnectMode mode, ref Array custom) { Disconnect(); }
-        public void OnStartupComplete(ref Array custom) { RefreshKeys(); }
-        public void OnAddInsUpdate(ref Array custom) { RefreshKeys(); }
+        public void OnStartupComplete(ref Array custom) { RefreshRibbon(); }
+        public void OnAddInsUpdate(ref Array custom) { RefreshRibbon(); }
         public void OnBeginShutdown(ref Array custom) { Disconnect(); }
 
-        public void Loaded(Office.IRibbonUI ui) { ribbon = ui; RefreshKeys(); }
-        void Activated(Word.Document doc, Word.Window window) { RefreshKeys(); }
+        public void Loaded(Office.IRibbonUI ui) { ribbon = ui; RefreshRibbon(); }
+        void Activated(Word.Document doc, Word.Window window)
+        {
+            if (tagPopup != null && tagPopup.Document != doc) CloseTag();
+            if (picker != null && picker.Document != doc) ClosePicker();
+            RefreshRibbon();
+        }
 
-        void RefreshKeys()
+        void Closing(Word.Document doc, ref bool cancel)
+        {
+            if (tagPopup != null && tagPopup.Document == doc) CloseTag();
+            if (picker != null && picker.Document == doc) ClosePicker();
+        }
+
+        void ClosePicker()
+        {
+            if (picker != null) picker.Close();
+            picker = null;
+        }
+
+        void CloseTag()
+        {
+            if (tagPopup != null) tagPopup.Close();
+        }
+
+        void ShowTag(Word.Field field, bool waitForEditor)
+        {
+            CloseTag();
+            if (!Tags.Enabled(field.Result.Document)) return;
+            var popup = new TagPopup(field, waitForEditor);
+            tagPopup = popup;
+            popup.FormClosed += delegate { if (tagPopup == popup) tagPopup = null; };
+            popup.Saved += delegate { if (picker != null) picker.LoadRows(field); };
+            popup.Open(Commands.OwnerOf(app));
+        }
+
+        void RightClick(Word.Selection selection, ref bool cancel)
+        {
+            if (cancel || !useTags || (Control.ModifierKeys & Keys.Shift) != 0) return;
+            try
+            {
+                var doc = selection.Document;
+                if (!Tags.Enabled(doc)) return;
+                var number = Numbers.At(selection.Range);
+                if (number == null) return;
+                cancel = true;
+                ShowTag(number, false);
+            }
+            catch (Exception ex) { Warn(ex); }
+        }
+
+        void RefreshRibbon()
         {
             if (shortcuts == null) return;
             shortcuts.Refresh();
             if (ribbon == null) return;
             try
             {
+                useTags = app.Documents.Count > 0 && Tags.Enabled(app.ActiveDocument);
+                ribbon.InvalidateControl("referenceMode");
                 ribbon.InvalidateControl("keysIndex");
                 ribbon.InvalidateControl("shortcutOwner");
                 ribbon.InvalidateControl("keysMathType");
@@ -94,7 +157,7 @@ namespace IndexWord
             if (index == ForIndex) return;
             try { shortcuts.Set(index); }
             catch (Exception ex) { Warn(ex); }
-            finally { RefreshKeys(); }
+            finally { RefreshRibbon(); }
         }
 
         public string GetCustomUI(string ribbonID)
@@ -105,15 +168,47 @@ namespace IndexWord
 
         public object Icon(Office.IRibbonControl control)
         {
+            if (control.Id == "referenceMode") return Icons.Switch(!useTags);
             return control.Id == "shortcutOwner" ? Icons.Switch(ForIndex) : Icons.Get(control.Id);
+        }
+
+        public string ReferenceLabel(Office.IRibbonControl control)
+        {
+            return useTags ? "Поиск по тегам" : "Поиск по номерам";
+        }
+
+        void SetMode(bool enabled)
+        {
+            CloseTag();
+            Tags.Enable(app.ActiveDocument, enabled);
+            RefreshRibbon();
         }
 
         public void Run(Office.IRibbonControl control) { Execute(control.Id); }
 
         void Execute(string id)
         {
-            try { Commands.Execute(app, id); }
-            catch (Exception ex) { Warn(ex); }
+            try
+            {
+                if (app.Documents.Count == 0) throw new InvalidOperationException("Откройте документ Word.");
+                CloseTag();
+                if (id == "byNumber" || id == "byTag" || id == "referenceMode")
+                {
+                    SetMode(id == "referenceMode" ? !Tags.Enabled(app.ActiveDocument) : id == "byTag");
+                    if (picker != null) picker.LoadRows(null);
+                    return;
+                }
+                ClosePicker();
+                if (id == "reference")
+                {
+                    picker = new ReferencePicker(app, SetMode, field => ShowTag(field, false));
+                    picker.FormClosed += delegate { picker = null; };
+                    picker.Open(Commands.OwnerOf(app));
+                }
+                else Commands.Execute(app, id, ShowTag);
+            }
+            catch (Exception ex) { CloseTag(); ClosePicker(); Warn(ex); }
+            finally { if (tagPopup != null) tagPopup.EndInsertion(); }
         }
 
         static void Warn(Exception ex)
@@ -127,6 +222,11 @@ namespace IndexWord
         sealed class Owner : IWin32Window
         {
             public IntPtr Handle { get; set; }
+        }
+
+        internal static IWin32Window OwnerOf(Word.Application app)
+        {
+            return new Owner { Handle = (IntPtr)app.ActiveWindow.Hwnd };
         }
 
         internal static string[] Styles(Word.Document doc)
@@ -144,43 +244,20 @@ namespace IndexWord
             return names.ToArray();
         }
 
-        static string ContextText(Word.Range range)
-        {
-            range.TextRetrievalMode.IncludeFieldCodes = false;
-            range.TextRetrievalMode.IncludeHiddenText = false;
-            return (range.Text ?? "").Replace("\x01", " ").Replace("\t", " ").Replace("\a", " ").Trim();
-        }
-
-        static void Reference(Word.Range point, IWin32Window owner)
-        {
-            Word.Document doc = point.Document;
-            Numbers.Update(doc);
-            var fields = Numbers.List(doc);
-            if (fields.Count == 0) throw new InvalidOperationException("Сначала вставьте номер формулы index.");
-            var items = new string[fields.Count];
-            for (int i = 0; i < fields.Count; ++i)
-            {
-                Word.Range result = fields[i].Result;
-                Word.Range context = result.Paragraphs.First.Range;
-                string text = ContextText(context);
-                if (text == result.Text)
-                    text = context.Start == 0 ? "" : ContextText(doc.Range(context.Start - 1, context.Start - 1).Paragraphs.First.Range);
-                if (text.Length > 80) text = text.Substring(0, 80) + "…";
-                items[i] = String.Format("{0}    стр. {1}    {2}", result.Text,
-                    result.Information[Word.WdInformation.wdActiveEndAdjustedPageNumber], text);
-            }
-            int selected = Dialogs.Reference(owner, items);
-            if (selected >= 0) Numbers.Reference(point, fields[selected]);
-        }
-
-        internal static void Execute(Word.Application app, string id)
+        internal static void Execute(Word.Application app, string id, Action<Word.Field, bool> showTag = null)
         {
             if (app == null || app.Documents.Count == 0) throw new InvalidOperationException("Откройте документ Word.");
             Word.Range range = app.Selection.Range;
             if (range.StoryType != Word.WdStoryType.wdMainTextStory)
                 throw new InvalidOperationException("Установите курсор в основном тексте документа.");
             Word.Document doc = range.Document;
-            var owner = new Owner { Handle = (IntPtr)app.ActiveWindow.Hwnd };
+            var owner = OwnerOf(app);
+            if (id == "journal") { MathTypeExchange.Export(doc, owner); return; }
+            if (id == "toIndex" || id == "toMathType")
+            {
+                MathTypeExchange.Open(range, id == "toIndex");
+                return;
+            }
             Word.UndoRecord undo = app.UndoRecord;
             undo.StartCustomRecord("index — формулы");
             try
@@ -188,17 +265,16 @@ namespace IndexWord
                 switch (id)
                 {
                     case "inline": case "display": case "right": case "left":
-                        Equations.Insert(app, id);
+                        Equations.Insert(app, id, showTag);
                         break;
                     case "number":
                         range.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
-                        Word.Range caret = Numbers.Insert(range);
+                        Word.Field number = Numbers.Insert(range);
+                        Word.Range caret = Numbers.Whole(number);
                         caret.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
                         caret.Select();
                         Numbers.Update(doc);
-                        break;
-                    case "reference":
-                        Reference(range, owner);
+                        if (showTag != null) showTag(number, false);
                         break;
                     case "format":
                         int scope;

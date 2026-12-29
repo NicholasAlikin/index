@@ -1,0 +1,44 @@
+#include "core/Mtef.h"
+#include "core/Latex.h"
+#include <iostream>
+
+#define CHECK(expr) do { if (!(expr)) { std::cerr << "MTEF " << __LINE__ << ": " #expr "\n"; return 1; } } while (0)
+
+int MtefTests()
+{
+    using namespace Mtef;
+    for (auto sample : {LR"(x=\frac{a+b}{c^2})",LR"(\sum_{i=1}^{n}{x_i})",
+                        LR"(\int_0^1{\sqrt[3]{x}})",LR"(\left(\alpha+\beta\right))",
+                        LR"(\begin{matrix}x&y\\1&2\end{matrix})", LR"(a+b\\c+d)"}) {
+        const auto f = Latex::Parse(sample);
+        CHECK(f.error.message.empty());
+        const auto exported = Write(f.data);
+        CHECK(exported.error.empty() && !exported.bytes.empty());
+        const auto back = Read(exported.bytes);
+        CHECK(back.error.empty() && back.data.text == f.data.text);
+        for (size_t end = 0; end < exported.bytes.size(); ++end)
+            CHECK(!Read(std::span(exported.bytes).first(end)).error.empty());
+    }
+    // Independent MTEF with a null subscript, encoded Symbol and explicit superscript.
+    Bytes sample{5,1,0,7,9,'D','S','M','T','7',0,0,10,1,0,2,4,134,0xB1,3,'a',
+                 3,0,28,0,0,1,1,11,1,0,2,0,136,'2',0,0,0,0,0};
+    CHECK(Read(sample).data.text == L"α\2" L"2\3");
+    sample[23] = 87;
+    const auto unsupported = Read(sample);
+    CHECK(unsupported.data.text.empty() && unsupported.error.find(L"87") != std::wstring::npos);
+    Formula f;
+    f.Load(L"x");
+    f.Move(0,true);
+    CHECK(f.Wrap(Tpl::stack));
+    const auto rejected = Write(f.Data());
+    CHECK(rejected.bytes.empty() && rejected.error.find(L"x") != std::wstring::npos);
+    MatrixSpec m;
+    m.Resize(4,3);
+    m.rowLines.back() = MatrixLine::Dotted;
+    m.colLines.front() = MatrixLine::Dashed;
+    f.Load(L"");
+    CHECK(f.InsertMatrix(m) && f.Insert(L"12"));
+    const auto matrix = Read(Write(f.Data()).bytes);
+    CHECK(matrix.error.empty() && matrix.data.text == f.Text() && matrix.data.marks.front().matrix == MatrixMark(m));
+    return 0;
+}

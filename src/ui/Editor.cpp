@@ -1,6 +1,7 @@
 #include "Editor.h"
 #include "core/Latex.h"
 #include "ole/FormulaDoc.h"
+#include "ole/Clipboard.h"
 #include "StyleDialog.h"
 #include "MatrixDialog.h"
 #include "res/resource.h"
@@ -227,7 +228,8 @@ void EditorView::OnEdit(UINT id)
     if (id == ID_EDIT_COPY || id == ID_EDIT_CUT) {
         auto* doc = static_cast<FormulaDoc*>(GetDocument());
         auto& model = doc->Draft();
-        if (model.Selected() && doc->Copy(model.Fragment()) && id == ID_EDIT_CUT) {
+        if (!model.Selected() && id == ID_EDIT_COPY) doc->Copy(model.Data());
+        else if (model.Selected() && doc->Copy(model.Fragment()) && id == ID_EDIT_CUT) {
             model.Erase(false);
             edit_.Refresh();
         }
@@ -265,7 +267,8 @@ void EditorView::OnUpdateEdit(CCmdUI* ui)
     const auto& formula = static_cast<FormulaDoc*>(GetDocument())->Draft();
     switch (ui->m_nID) {
     case ID_EDIT_UNDO: ui->Enable(formula.CanUndo()); break;
-    case ID_EDIT_PASTE: ui->Enable(::IsClipboardFormatAvailable(CF_UNICODETEXT)); break;
+    case ID_EDIT_PASTE: ui->Enable(CanPasteFormula()); break;
+    case ID_EDIT_COPY:
     case ID_LATEX_COPY:
     case ID_EDIT_SELECT_ALL: ui->Enable(formula.Size() != 0); break;
     default: ui->Enable(formula.Selected()); break;
@@ -428,6 +431,7 @@ BOOL EditorView::PreTranslateMessage(MSG* message)
         return TRUE;
     }
     if (key == VK_ESCAPE) {
+        if (GetCapture() == &edit_) ReleaseCapture();
         if (formula.Pending() != Style::Math) {
             formula.Once(Style::Math);
             edit_.Refresh(false);

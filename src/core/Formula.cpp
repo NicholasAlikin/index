@@ -544,6 +544,41 @@ FormulaData Formula::Fragment() const
     return {Text().substr(a, b - a), {Data().marks.begin() + a, Data().marks.begin() + b}, Data().profile};
 }
 
+bool Formula::CanMoveSelection(int target) const
+{
+    if (!Selected() || target < 0 || target > Size() || (target < Size() && low(Text()[target]))) return false;
+    const auto [first, last] = Selection();
+    if (target >= first && target <= last) return false;
+    // Both ends are balanced, so the only structural limit that can change
+    // is nesting depth at the destination (also for moves between slots).
+    int depth = 0;
+    for (int i = 0; i < target; ++i)
+        depth += int(Opens(Text()[i])) - int(Text()[i] == close);
+    for (int i = first; i < last; ++i) {
+        depth += int(Opens(Text()[i])) - int(Text()[i] == close);
+        if (depth > maxDepth) return false;
+    }
+    return true;
+}
+
+bool Formula::MoveSelection(int target)
+{
+    if (!CanMoveSelection(target)) return false;
+    const auto [first, last] = Selection();
+    Remember();
+    auto shift = [&](auto& sequence) {
+        auto base = sequence.begin();
+        if (target < first) std::rotate(base + target, base + first, base + last);
+        else std::rotate(base + first, base + last, base + target);
+    };
+    shift(state_.data.text);
+    shift(state_.data.marks);
+    const int start = target < first ? target : target - (last - first);
+    Move(start);
+    Move(start + (last - first), true);
+    return true;
+}
+
 bool Formula::Paste(const FormulaData& fragment)
 {
     if (!fragment.Valid()) return false;

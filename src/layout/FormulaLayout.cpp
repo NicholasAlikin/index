@@ -29,8 +29,8 @@ double OperatorSpace(std::wstring_view text, size_t i, double em, double percent
             Contains(relations, previous) || Contains(binary, previous) || Contains(L",;", previous)) return 0;
         size_t right = i + 1;
         while (right < text.size() && Contains(spaces, text[right])) ++right;
-        if (right == text.size() || text[right] <= L' ' || Contains(closing, text[right]) ||
-            Contains(relations, text[right])) return 0;
+        // A trailing sign after an operand is already binary while typing.
+        if (right < text.size() && (Contains(closing, text[right]) || Contains(relations, text[right]))) return 0;
         return 4 * mu;
     }
     return 0;
@@ -72,6 +72,8 @@ FormulaLayout::FormulaLayout(const FormulaData& data, FontSource& fonts)
             scalar = scalar == U'≤' ? U'⩽' : U'⩾';
         const bool pair = scalar >= 0xd800 && scalar <= 0xdbff;
         if (pair) scalar = 0x10000 + (scalar - 0xd800) * 1024 + text[i+1] - 0xdc00;
+        letter.greek = styles[i] == Style::Greek || styles[i] == Style::UpperGreek;
+        letter.variable = styles[i] == Style::Variable;
         letter.face = fonts.Resolve(font, scalar);
         if (scalar <= 0xffff) display_[i] = static_cast<wchar_t>(scalar);
         if (pair) {
@@ -364,7 +366,12 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
         italicCorrection = letter.face->style.italic && at < end && Formula::Opens(text[at]) ?
             std::min(overhang, letter.em * .2) : 0.;
         advanceEnd = x + letter.before + positions.back() + letter.after;
-        x = advanceEnd + (next ? overhang : 0.);
+        // A switch between Times Italic and Symbol Italic splits a word
+        // into runs. As within one run, use advances between variables.
+        const bool mixedWord = at < end &&
+            ((letters_[at-1].greek && letters_[at].variable) ||
+             (letters_[at-1].variable && letters_[at].greek));
+        x = advanceEnd + (next && !mixedWord ? overhang : 0.);
         runs_.push_back({start, at, letter.face, letter.em, {letter.before, 0}, std::move(glyphs)});
     }
 }
@@ -381,10 +388,10 @@ Box FormulaLayout::InputCaret(const Formula& formula) const
     return Caret(pos, formula.Data().profile.Points(formula.Current(), stops_[pos].level));
 }
 
-std::optional<Box> FormulaLayout::InputLine(int pos) const
+std::optional<Box> FormulaLayout::InputLine(int pos, bool includeRoot) const
 {
     const auto& stop = stops_[pos];
-    if (!stop.field && !stop.blank) return {};
+    if (!includeRoot && !stop.field && !stop.blank) return {};
     for (const auto& row : rows_)
         if (row.first <= pos && pos <= row.last && stops_[row.first].field == stop.field)
             return row.bounds;

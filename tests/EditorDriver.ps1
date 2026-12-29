@@ -79,6 +79,12 @@ public static class IndexSmoke {
             Send(edit, 0x0202, 0, point);
         } finally { SetThreadDpiAwarenessContext(saved); }
     }
+    public static void Mouse(IntPtr edit, uint message, int x, int y) {
+        var saved = SetThreadDpiAwarenessContext((IntPtr)(-4));
+        try {
+            Send(edit, message, message == 0x202 ? 0 : 1, (IntPtr)((y<<16) | (x & 0xFFFF)));
+        } finally { SetThreadDpiAwarenessContext(saved); }
+    }
     public static void DoubleClickText(IntPtr edit, int x, int y) {
         Click(edit, x, y);
         IntPtr point = (IntPtr)((y << 16) | (x & 0xFFFF));

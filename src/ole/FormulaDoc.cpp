@@ -1,6 +1,7 @@
 #include "FormulaDoc.h"
 #include "res/resource.h"
 #include <algorithm>
+#include <wrl/client.h>
 
 IMPLEMENT_DYNCREATE(FormulaDoc, COleServerDoc)
 BEGIN_MESSAGE_MAP(FormulaDoc, COleServerDoc)
@@ -91,6 +92,65 @@ void FormulaDoc::UpdateFileCommand(CCmdUI* ui)
     else ui->SetText(IsEmbedded() ? L"&Закрыть без изменений" : L"&Закрыть\tAlt+F4");
 }
 
+namespace {
+constexpr wchar_t tagPopupName[] = L"index.TagPopup.68D31A42";
+
+HWND WordFrame(IOleClientSite* site)
+{
+    Microsoft::WRL::ComPtr<IOleWindow> window;
+    HWND child = nullptr;
+    if (!site || FAILED(site->QueryInterface(IID_PPV_ARGS(&window))) ||
+        FAILED(window->GetWindow(&child)) || !child) return nullptr;
+    const HWND frame = ::GetAncestor(child, GA_ROOT);
+    wchar_t name[32]{};
+    return ::GetClassName(frame, name, 32) && wcscmp(name, L"OpusApp") == 0 ? frame : nullptr;
+}
+
+// Word can restore a background container to its pre-snap rectangle on
+// OLE close. Hand focus back before MFC sends the close notifications.
+void ActivateWord(HWND frame, HWND editor)
+{
+    if (!::IsWindowVisible(frame) || !::IsWindowEnabled(frame) || ::IsIconic(frame) ||
+        ::GetForegroundWindow() != editor ||
+        !::SetForegroundWindow(frame)) return;
+
+    // Activation crosses UI threads. A successful SetForegroundWindow can
+    // precede the actual switch. Bound the wait if Word is busy.
+    const auto start = ::GetTickCount64();
+    do {
+        if (!::SendMessageTimeout(frame, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 50, nullptr)) break;
+        if (::GetForegroundWindow() == frame) break;
+        ::Sleep(5);
+    } while (::GetTickCount64() - start < 200);
+}
+}
+
+void FormulaDoc::TrackTagPopup()
+{
+    // The add-in sets this property solely around the new object's DoVerb.
+    // Do not infer the target from an editor's name, process or lifetime.
+    const HWND frame = WordFrame(m_lpClientSite);
+    if (frame) tagPopup_ = static_cast<HWND>(::GetPropW(frame, tagPopupName));
+}
+
+void FormulaDoc::OnCloseDocument()
+{
+    HWND popup = nullptr;
+    bool active = false;
+    if (m_bCntrVisible && m_lpClientSite && IsEmbedded()) {
+        const auto* first = GetFirstFrame();
+        const HWND editor = first ? first->GetSafeHwnd() : nullptr;
+        active = editor && editor == ::GetForegroundWindow();
+        const HWND frame = (active || tagPopup_) ? WordFrame(m_lpClientSite) : nullptr;
+        if (frame && tagPopup_ && ::GetWindow(tagPopup_, GW_OWNER) == frame &&
+            ::IsWindowVisible(tagPopup_)) popup = tagPopup_;
+        if (frame && active && (popup || ::IsWindowArranged(frame))) ActivateWord(frame, editor);
+    }
+    COleServerDoc::OnCloseDocument();
+    // MFC has released the document. Use only captured values from here on.
+    if (popup) ::PostMessageW(popup, ::RegisterWindowMessageW(tagPopupName), active, 0);
+}
+
 void FormulaDoc::Cancel()
 {
     if (busy_) return;
@@ -128,6 +188,7 @@ void FormulaDoc::Help()
         L"Выберите палитру и знак или шаблон. Выделение попадёт в первое поле шаблона.\n"
         L"Дважды щёлкните по стилю, размеру или масштабу внизу окна для настройки.\n"
         L"Двойной щелчок по тексту выделяет строку внутри текущего поля.\n"
+        L"Перетащите выделение в другое поле или на строку. Esc отменяет перенос.\n"
         L"Стиль и размер действуют на выделение или на последующий ввод.\n"
         L"Наведите на ячейку, чтобы увидеть название и сочетание клавиш внизу окна.\n"
         L"Ctrl++ — математика. Ctrl+Shift++ / Ctrl+Shift+− — масштаб. Ctrl+Пробел — тонкий пробел.\n"
@@ -144,7 +205,8 @@ void FormulaDoc::Help()
         L"Enter — новая строка. Home / End — начало / конец текущей строки.\n\n"
         L"Ctrl+Alt+V — ввести LaTeX с предпросмотром. Ctrl+Enter — вставить.\n"
         L"Ctrl+Alt+C — скопировать выделение или всю формулу как LaTeX.\n\n"
-        L"Выделите фрагмент, нажмите Ctrl+C и вставьте в Word через Ctrl+V.\n"
+        L"Ctrl+C копирует выделение или всю формулу для index, Word и MathType.\n"
+        L"Ctrl+V вставляет фрагмент из index или MathType.\n"
         L"Ctrl+Shift+C копирует всё. В отдельном окне Ctrl+Enter тоже копирует всё.\n"
         L"В Word выберите «Вставка → Объект → index — формула» или дважды щёлкните по формуле.\n"
         L"Ctrl+S обновляет формулу в Word и оставляет окно открытым.\n"

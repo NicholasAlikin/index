@@ -67,6 +67,19 @@ class ShortcutSmoke final : public CWinApp {
         Formula receiver;
         CHECK(receiver.Paste(native) && receiver.Data() == selection);
         CHECK(f.Fragment() == selection);
+        format.cfFormat = MathTypeFormat();
+        CHECK(object->QueryGetData(&format) != S_OK);
+        const auto ef = Mtef::Write(selection);
+        CHECK(ef.error.empty());
+        CacheMathType(source,ef.bytes);
+        medium = {};
+        CHECK(object->GetData(&format, &medium) == S_OK);
+        const auto* payload = static_cast<const uint8_t*>(::GlobalLock(medium.hGlobal));
+        CHECK(payload);
+        const auto import = Mtef::Read({payload,::GlobalSize(medium.hGlobal)});
+        ::GlobalUnlock(medium.hGlobal);
+        ::ReleaseStgMedium(&medium);
+        CHECK(import.error.empty() && import.data.text == selection.text);
         return true;
     }
 

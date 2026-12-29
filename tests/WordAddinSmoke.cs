@@ -33,6 +33,9 @@ namespace IndexWord
 
         public static void Numbers(object application)
         {
+            Check(Tags.Valid("eq:энергия-2.а_1") && Tags.Valid(new string('t', 48)), "Valid tags rejected");
+            foreach (string value in new[] { "", " a", ".1", "x y", "x\r", "{a}", "x\\z", new string('t', 49) })
+                Check(!Tags.Valid(value), "Bad tag accepted: " + value);
             Check(WordShortcuts.Command(true, false, true) == "inline" &&
                   WordShortcuts.Command(false, false, true) == "display" &&
                   WordShortcuts.Command(false, true, true) == "right", "Wrong Q command");
@@ -136,10 +139,25 @@ namespace IndexWord
             number();
             Check(doc.Fields.Update() == 0, "F9 in numbered headings");
             Expect(doc, "(1.1) (1.2) (2.1) (2.1.1) (2.1.2) (2.2.1)");
+            Check(!Tags.Enabled(doc), "Tag mode should start off");
+            Tags.Enable(doc, true);
+            var target = Fields.List(doc).Last();
+            Tags.Assign(target, "eq:масса");
+            bool duplicate = false;
+            try { Tags.Assign(Fields.List(doc).First(), "EQ:Масса"); }
+            catch (InvalidOperationException) { duplicate = true; }
+            Check(duplicate, "Duplicate tag accepted");
+            Fields.Reference(End(doc), target);
+            var link = doc.Fields[doc.Fields.Count];
+            Check(link.Result.Text == "(2.2.1)", "REF before heading change");
+            Tags.Assign(target, "eq:баланс");
+            Tags.Enable(doc, false);
             doc.Paragraphs[1].Range.Delete();
             Check(doc.Fields.Update() == 0, "F9 after heading delete");
             Expect(doc, "(1.1) (1.2) (1.1) (1.1.1) (1.1.2) (1.2.1)");
-            Fields.Reference(End(doc), Fields.List(doc).Last());
+            Check(link.Result.Text == "(1.2.1)", "F9 REF after heading delete: " + link.Result.Text);
+            Tags.Enable(doc, true);
+            Check(Tags.For(Fields.List(doc).Last(), Tags.Read(doc)) == "eq:баланс", "Lost tag on mode switch");
             End(doc).InsertParagraphAfter();
             Fields.SetBreak(End(doc), null, new BreakSpec { Chapter = 4, Section = 6, Start = 3 });
         }
@@ -155,6 +173,8 @@ namespace IndexWord
             Expect(doc, "(1.1) (1.2) (1.1) (1.1.1) (1.1.2) (1.2.1) (1.2.3)");
             var link = doc.Fields.Cast<Word.Field>().Single(f => f.Type == Word.WdFieldType.wdFieldRef);
             Check(link.Result.Text == "(1.2.1)", "Lost the REF after reopen");
+            Check(Tags.Enabled(doc) && Tags.For(Fields.List(doc)[5], Tags.Read(doc)) == "eq:баланс", "Tag after reopen");
+            Console.WriteLine("PASS: tags, rename, uniqueness, REF after heading change and reopen.");
 
             var heading = doc.Styles[Word.WdBuiltinStyle.wdStyleHeading2];
             var list = doc.Styles[Word.WdBuiltinStyle.wdStyleHeading1].ListTemplate;
@@ -176,6 +196,50 @@ namespace IndexWord
             }
             Check(doc.Fields.Update() == 0, "F9 with Heading 2");
             Expect(doc, "1.1.1 1.1.2 1.2.1 1.2.2");
+            var last = Fields.List(doc).Last();
+            Fields.Reference(doc.Range(0, 0), last);
+            var firstLink = doc.Fields[1];
+            Check(firstLink.Result.Text == "1.2.2", "Forward link before heading change");
+            doc.Paragraphs[2].Range.Delete();
+            Fields.Update(doc);
+            Check(firstLink.Result.Text == "1.1.2", "Forward link after heading change: " + firstLink.Result.Text);
+            Fields.List(doc).Last().Result.Paragraphs.First.Range.Delete();
+            Fields.Update(doc);
+            ExpectMissing(firstLink);
+        }
+
+        static void ExpectMissing(Word.Field field)
+        {
+            string value = field.Result.Text ?? "";
+            Check(value.Contains("Ошибка") || value.Contains("Error!"), "Stale reference: " + value);
+            Console.WriteLine("PASS: deleted target -> " + value);
+        }
+
+        public static void VerifyTags(object application)
+        {
+            var doc = ((Word.Application)application).ActiveDocument;
+            Fields.Format(End(doc), "[{n}]", 1);
+            var map = Tags.Read(doc);
+            var names = Fields.List(doc).Select(field => Tags.For(field, map));
+            Check(String.Join(" ", names) == "eq:кинетика eq:баланс eq:длина eq:ширина", "Unexpected tags " + String.Join(" ", names));
+            var links = doc.Fields.Cast<Word.Field>().Where(f => f.Type == Word.WdFieldType.wdFieldRef);
+            Check(String.Join(" ", links.Select(f => f.Result.Text)) == "[1] [2]", "REF after reformat");
+            Console.WriteLine("PASS: tags at insertion, left/right, F9, links after reformat.");
+        }
+
+        public static void DeleteEquation(object application)
+        {
+            var doc = ((Word.Application)application).ActiveDocument;
+            var target = Fields.List(doc).Last();
+            Fields.Reference(End(doc), target);
+            var link = doc.Fields[doc.Fields.Count];
+            Check(link.Result.Text == "(2)", "Initial REF to OLE");
+            doc.InlineShapes[1].Range.Paragraphs.First.Range.Delete();
+            Fields.Update(doc);
+            Check(link.Result.Text == "(1)", "REF after deleting preceding display: " + link.Result.Text);
+            doc.InlineShapes[1].Delete();
+            Fields.Update(doc);
+            ExpectMissing(link);
         }
     }
 }

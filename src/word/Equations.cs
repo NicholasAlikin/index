@@ -1,4 +1,5 @@
 ﻿using System.Runtime.InteropServices;
+using System;
 using Word = Microsoft.Office.Interop.Word;
 
 namespace IndexWord
@@ -35,7 +36,7 @@ namespace IndexWord
         }
 
         // Keep the entire display (including its fields) in one copyable paragraph.
-        private static void PrepareDisplay(Word.Range point, string mode)
+        private static Word.Field PrepareDisplay(Word.Range point, string mode)
         {
             Word.Style style = EquationStyle(point.Document);
             int position = point.Start;
@@ -57,25 +58,28 @@ namespace IndexWord
             stops.Add(width / 2, Word.WdTabAlignment.wdAlignTabCenter);
             stops.Add(width, Word.WdTabAlignment.wdAlignTabRight);
 
+            Word.Field number = null;
             if (mode == "right")
             {
                 point.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
-                Numbers.Insert(point);
+                number = Numbers.Insert(point);
             }
             else if (mode == "left")
             {
                 point.Collapse(Word.WdCollapseDirection.wdCollapseStart);
-                start = Numbers.Insert(point).End;
+                number = Numbers.Insert(point);
+                start = Numbers.Whole(number).End;
             }
             point.SetRange(start + 1, start + 1);
+            return number;
         }
 
-        internal static void Insert(Word.Application app, string mode)
+        internal static void Insert(Word.Application app, string mode, Action<Word.Field, bool> showTag)
         {
             Word.Range point = app.Selection.Range;
             point.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
-            if (mode != "inline") PrepareDisplay(point, mode);
-            if (mode == "right" || mode == "left") Numbers.Update(point.Document);
+            Word.Field number = mode == "inline" ? null : PrepareDisplay(point, mode);
+            if (number != null) Numbers.Update(point.Document);
 
             Word.InlineShape shape = point.InlineShapes.AddOLEObject(
                 ClassType: "Equation.index.1", LinkToFile: false, DisplayAsIcon: false, Range: point);
@@ -83,6 +87,7 @@ namespace IndexWord
             if (mode == "right") caret.End = caret.Paragraphs.First.Range.End - 1;
             caret.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
             caret.Select();
+            if (number != null && showTag != null) showTag(number, true);
             shape.OLEFormat.DoVerb(0);
         }
     }

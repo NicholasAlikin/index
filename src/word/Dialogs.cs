@@ -254,42 +254,5 @@ namespace IndexWord
                     ? new BreakSpec { Chapter = chapter(), Section = section(), Start = start() } : null;
             }
         }
-
-        internal static int Reference(IWin32Window owner, string[] items)
-        {
-            using (var form = new Prompt("Ссылка на формулу", 349))
-            {
-                form.Caption("Поиск по номерам и тексту", 15);
-                var search = form.Place(new TextBox { AccessibleName = "Поиск" }, 16, 36, 448);
-                var list = form.Place(new ListBox {
-                    AccessibleName = "Номера формул", IntegralHeight = false, HorizontalScrollbar = true
-                }, 16, 70, 448, 207);
-                Label count = form.Caption("", 282);
-                // Identical displayed numbers can point to distinct fields.
-                var indices = new List<int>();
-                Action filter = delegate {
-                    string query = search.Text.Trim();
-                    list.BeginUpdate();
-                    indices.Clear();
-                    list.Items.Clear();
-                    for (int i = 0; i < items.Length; ++i)
-                    {
-                        if (items[i].IndexOf(query, StringComparison.CurrentCultureIgnoreCase) < 0) continue;
-                        list.Items.Add(items[i]);
-                        indices.Add(i);
-                    }
-                    list.EndUpdate();
-                    count.Text = "Найдено " + indices.Count + " из " + items.Length;
-                    if (indices.Count > 0) list.SelectedIndex = 0;
-                    form.Ok.Enabled = indices.Count > 0;
-                };
-                search.TextChanged += delegate { filter(); };
-                list.MouseDoubleClick += delegate(object sender, MouseEventArgs e) {
-                    if (list.IndexFromPoint(e.Location) >= 0) form.Ok.PerformClick();
-                };
-                filter();
-                return form.Confirm(owner, "Вставить") && list.SelectedIndex >= 0 ? indices[list.SelectedIndex] : -1;
-            }
-        }
     }
 }

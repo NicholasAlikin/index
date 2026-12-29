@@ -71,6 +71,8 @@ public:
     Style TypingStyle() const { return once_ == Style::Math ? state_.input.style : once_; }
     FormulaData Fragment() const;
     bool Paste(const FormulaData& fragment);
+    bool CanMoveSelection(int target) const;
+    bool MoveSelection(int target);
     void Move(int position, bool extend = false);
     void SelectLine(int position);
     void Step(bool right, bool extend, bool skipField);

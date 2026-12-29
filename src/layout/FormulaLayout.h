@@ -32,7 +32,7 @@ public:
     Box Size() const { return size_; }
     Box Caret(int pos) const;
     Box InputCaret(const Formula& formula) const;
-    std::optional<Box> InputLine(int pos) const;
+    std::optional<Box> InputLine(int pos, bool includeRoot = false) const;
     Box Cell(int pos) const;
     int Hit(Point point) const;
     int HitLine(Point point) const;
@@ -65,6 +65,7 @@ private:
     struct Letter {
         Face face;
         double em = 0, before = 0, after = 0;
+        bool greek = false, variable = false;
     };
     std::vector<Letter> letters_;
     std::wstring display_;
