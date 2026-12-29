@@ -68,6 +68,8 @@ std::wstring_view functionPrefix(std::wstring_view word)
 
 std::wstring mathChar(wchar_t c)
 {
+    if (c == Formula::alignPoint) return L"";
+    if (c == L'\t') return L"\\qquad";
     if (c == L'\n') return L"\\\\";
     for (auto [value, name] : symbols)
         if (value == c) return L"\\" + std::wstring(name);

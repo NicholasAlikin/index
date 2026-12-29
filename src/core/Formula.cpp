@@ -212,7 +212,7 @@ bool Formula::Valid(std::wstring_view text, bool structured, std::span<const Mar
             if (!depth || remaining[depth] > 0) return false;
             --depth;
         } else {
-            if ((c < L' ' && c != L'\n') || low(c) || Tpl::Reserved(c)) return false;
+            if ((c < L' ' && c != L'\n' && c != L'\t' && c != alignPoint) || low(c) || Tpl::Reserved(c)) return false;
             if (high(c)) {
                 if (++i == text.size() || !low(text[i])) return false;
                 if (!marks.empty() && marks[i] != marks[i-1]) return false;
@@ -232,6 +232,7 @@ std::wstring Formula::Linear(std::wstring_view text, std::span<const Mark> marks
     std::vector<Parent> parents;
     for (size_t i = 0; i < text.size(); ++i) {
         const auto c = text[i];
+        if (c == alignPoint) continue;
         if (Opens(c)) parents.push_back({c});
         if (c == close && !parents.empty()) {
             const auto open = parents.back().kind;
@@ -660,6 +661,18 @@ void Formula::AlignFences(std::optional<FenceAlign> mode)
         current = next;
         changed = true;
     }
+}
+
+bool Formula::Accent(wchar_t kind)
+{
+    if (Selected() || Caret() == LineStart() || Token(Text()[Caret()-1])) return Wrap(kind);
+    const int end = Caret(), first = Previous(end);
+    std::wstring value(1, kind);
+    value.append(Text(), first, end-first);
+    value += close;
+    std::vector<Mark> marks(value.size());
+    std::copy(Data().marks.begin()+first, Data().marks.begin()+end, marks.begin()+1);
+    return Replace(first, end, value, end+2, marks);
 }
 
 bool Formula::Wrap(wchar_t kind, FenceAlign mode)

@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Microsoft.Win32;
 using Word = Microsoft.Office.Interop.Word;
 
 namespace IndexWord
@@ -15,18 +16,56 @@ namespace IndexWord
         readonly Word.Application app;
         readonly Word.Range point;
         readonly TextBox search = new TextBox();
-        readonly ListView list = new ListView { View = View.Details, MultiSelect = false, FullRowSelect = true,
+        readonly ListView list = new FormulaList { View = View.Details, MultiSelect = false, FullRowSelect = true,
             HideSelection = false, OwnerDraw = true, AccessibleName = "Формулы" };
         readonly Button insert = new Button { Text = "Вставить" };
         readonly Button compact = new Button { Text = "Скрыть список" };
         readonly List<ListViewItem> rows = new List<ListViewItem>();
-        int expandedHeight;
+        readonly string settings;
+        Size expandedMinimum;
+        Size expandedSize;
+        bool collapsed;
         int sortColumn = 1;
         bool descending, finishing;
 
         internal Word.Document Document { get; private set; }
 
-        internal ReferencePicker(Word.Application application, Action<Word.Field> editTag)
+        // Scroll whole rows immediately, keeping partial high-resolution wheel ticks.
+        sealed class FormulaList : ListView
+        {
+            const int WM_MOUSEWHEEL = 0x020A, LVM_SCROLL = 0x1014;
+            int remainder;
+
+            internal FormulaList() { DoubleBuffered = true; }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg != WM_MOUSEWHEEL || Items.Count == 0 || (m.WParam.ToInt64() & 12) != 0)
+                {
+                    base.WndProc(ref m);
+                    return;
+                }
+                var top = TopItem;
+                if (top == null) return;
+                int height = top.Bounds.Height;
+                if (height <= 0) return;
+                int lines = SystemInformation.MouseWheelScrollLines;
+                int page = Math.Max(1, (ClientSize.Height - top.Bounds.Top) / height);
+                if (lines < 0 || lines > page) lines = page;
+                int delta = (short)(m.WParam.ToInt64() >> 16);
+                remainder += delta * lines;
+                int rows = remainder / SystemInformation.MouseWheelScrollDelta;
+                remainder %= SystemInformation.MouseWheelScrollDelta;
+                if (rows != 0)
+                {
+                    var scroll = Message.Create(Handle, LVM_SCROLL, IntPtr.Zero, new IntPtr(-rows * height));
+                    base.WndProc(ref scroll);
+                }
+                m.Result = IntPtr.Zero;
+            }
+        }
+
+        internal ReferencePicker(Word.Application application) : this(@"HKEY_CURRENT_USER\Software\index\Word")
         {
             app = application;
             point = app.Selection.Range.Duplicate;
@@ -34,11 +73,16 @@ namespace IndexWord
                 throw new InvalidOperationException("Установите курсор в основном тексте документа.");
             point.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
             Document = point.Document;
+        }
+
+        internal ReferencePicker(string settingsKey)
+        {
+            settings = settingsKey;
             SuspendLayout();
             Text = "Ссылка на формулу — index";
             Font = SystemFonts.MessageBoxFont;
             ShowInTaskbar = ShowIcon = MaximizeBox = MinimizeBox = false;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            FormBorderStyle = FormBorderStyle.Sizable;
             StartPosition = FormStartPosition.Manual;
             ClientSize = new Size(432, 344);
             Place(new Label { Text = "Дважды щелкните номер в документе", AutoEllipsis = true }, 12, 14, 283, 24);
@@ -49,6 +93,11 @@ namespace IndexWord
             Place(insert, 220, 304, 95, 28);
             var cancel = new Button { Text = "Отмена" };
             Place(cancel, 325, 304, 95, 28);
+            compact.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            search.Anchor |= AnchorStyles.Right;
+            list.Anchor |= AnchorStyles.Right | AnchorStyles.Bottom;
+            insert.Anchor = cancel.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
+            list.SizeChanged += delegate { FitColumns(); };
             AcceptButton = insert;
             CancelButton = cancel;
             cancel.Click += delegate { Close(); };
@@ -72,7 +121,7 @@ namespace IndexWord
                 BeginInvoke(new Action(delegate {
                     if (IsDisposed) return;
                     if (!tag) { Complete(field); return; }
-                    try { editTag(field); }
+                    try { EditCell(hit.Item); }
                     catch (Exception ex) { Fail(ex); }
                 }));
             };
@@ -87,19 +136,126 @@ namespace IndexWord
                 if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; Close(); }
             };
             compact.Click += delegate {
-                bool hide = ClientSize.Height == expandedHeight;
-                ClientSize = new Size(ClientSize.Width, hide ? search.Top - 1 : expandedHeight);
-                compact.Text = hide ? "Показать список" : "Скрыть список";
-                if (hide)
-                {
-                    try { app.ActiveWindow.Activate(); }
-                    catch (COMException) { Close(); }
-                }
-                else search.Focus();
+                ToggleList();
+                FocusInput();
             };
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
             ResumeLayout(true);
+            MinimumSize = expandedMinimum = expandedSize = Size;
+        }
+
+        internal void ToggleList()
+        {
+            collapsed = !collapsed;
+            compact.Text = collapsed ? "Показать список" : "Скрыть список";
+            if (collapsed)
+            {
+                expandedSize = Size;
+                search.Visible = list.Visible = insert.Visible = ((Control)CancelButton).Visible = false;
+                int small = Height - ClientSize.Height + search.Top - 1;
+                MinimumSize = new Size(expandedMinimum.Width, small);
+                MaximumSize = MinimumSize;
+                Size = MinimumSize;
+            }
+            else
+            {
+                MaximumSize = Size.Empty;
+                MinimumSize = expandedMinimum;
+                Size = expandedSize;
+                search.Visible = list.Visible = insert.Visible = ((Control)CancelButton).Visible = true;
+                Location = Clamp(Location, Screen.FromControl(this).WorkingArea);
+            }
+        }
+
+        Point Clamp(Point p, Rectangle area)
+        {
+            return new Point(Math.Max(area.Left, Math.Min(p.X, area.Right - Width)),
+                Math.Max(area.Top, Math.Min(p.Y, area.Bottom - Height)));
+        }
+
+        void FocusInput()
+        {
+            if (!collapsed) { search.Focus(); return; }
+            try { app.ActiveWindow.Activate(); }
+            catch (COMException) { Close(); }
+        }
+
+        internal void RestoreWindow(Rectangle area)
+        {
+            try
+            {
+                var saved = Registry.GetValue(settings, "ReferenceSize", null) as string;
+                if (saved != null)
+                {
+                    var size = (Size)new SizeConverter().ConvertFromInvariantString(saved);
+                    Size = new Size(Math.Min(size.Width, area.Width), Math.Min(size.Height, area.Height));
+                    expandedSize = Size;
+                }
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            try
+            {
+                bool hidden = Equals(Registry.GetValue(settings, "ReferenceListHidden", 0), 1);
+                if (hidden != collapsed) ToggleList();
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+
+        protected override void OnResizeEnd(EventArgs e)
+        {
+            base.OnResizeEnd(e);
+            SaveSize();
+        }
+
+        internal void SaveSize()
+        {
+            if (collapsed || Size == expandedSize) return;
+            expandedSize = Size;
+            try
+            {
+                Registry.SetValue(settings, "ReferenceSize", new SizeConverter().ConvertToInvariantString(Size));
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }
+
+        void EditCell(ListViewItem row)
+        {
+            if (row.ListView != list) return;
+            row.EnsureVisible();
+            var bounds = row.Bounds;
+            var input = new TextBox { Text = row.Text, MaxLength = Tags.Limit, AccessibleName = "Тег",
+                AutoSize = false, Bounds = new Rectangle(bounds.Left, bounds.Top, list.Columns[0].Width, bounds.Height) };
+            bool done = false;
+            Action<bool> finish = save => {
+                if (done) return;
+                done = true;
+                string tag = input.Text.Trim();
+                input.Dispose();
+                if (!save || tag == row.Text) return;
+                try
+                {
+                    if (!Tags.Valid(tag)) throw new InvalidOperationException(TagPopup.Rules);
+                    Tags.Assign((Word.Field)row.Tag, tag);
+                    row.Text = tag;
+                    Filter();
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            };
+            input.PreviewKeyDown += (sender, e) => {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Escape) e.IsInputKey = true;
+            };
+            input.KeyDown += (sender, e) => {
+                if (e.KeyCode != Keys.Enter && e.KeyCode != Keys.Escape) return;
+                e.SuppressKeyPress = true;
+                finish(e.KeyCode == Keys.Enter);
+                list.Focus();
+            };
+            input.LostFocus += delegate { finish(true); };
+            list.Controls.Add(input);
+            input.BringToFront();
+            input.Focus();
+            input.SelectAll();
         }
 
         void Place(Control control, int x, int y, int width, int height)
@@ -118,17 +274,18 @@ namespace IndexWord
             try { app.ActiveWindow.GetPoint(out x, out y, out w, out h, point); }
             catch (COMException) { x = Cursor.Position.X; y = Cursor.Position.Y; h = 0; }
             Rectangle area = Screen.FromPoint(new Point(x, y)).WorkingArea;
-            Location = new Point(Math.Max(area.Left, Math.Min(x, area.Right - Width)),
-                Math.Max(area.Top, y + h + Height + 8 < area.Bottom ? y + h + 8 : y - Height - 8));
+            RestoreWindow(area);
+            Location = Clamp(new Point(x, y + h + Height + 8 < area.Bottom ? y + h + 8 : y - Height - 8), area);
             Show(owner);
-            expandedHeight = ClientSize.Height;
-            search.Focus();
             app.WindowBeforeDoubleClick += DoubleClickNumber;
+            FocusInput();
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
-            try { app.WindowBeforeDoubleClick -= DoubleClickNumber; }
+            try { Registry.SetValue(settings, "ReferenceListHidden", collapsed ? 1 : 0); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+            try { if (app != null) app.WindowBeforeDoubleClick -= DoubleClickNumber; }
             catch (COMException) { }
             base.OnFormClosed(e);
         }
@@ -158,16 +315,25 @@ namespace IndexWord
                 new Point(x - delta, y), new Point(x + delta, y), new Point(x, y + delta) });
         }
 
+        void FitColumns()
+        {
+            if (list.Columns.Count != 3 || collapsed) return;
+            int width = list.Width - 2 * SystemInformation.Border3DSize.Width - SystemInformation.VerticalScrollBarWidth;
+            list.Columns[0].Width = width / 2;
+            list.Columns[1].Width = width / 3;
+            list.Columns[2].Width = width / 6;
+        }
+
         internal void LoadRows(Word.Field selected)
         {
             var map = Tags.Read(Document);
             rows.Clear();
             if (list.Columns.Count == 0)
             {
-                int width = list.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
-                list.Columns.Add("Тег", width / 2);
-                list.Columns.Add("Номер", width / 3);
-                list.Columns.Add("Стр.", width / 6);
+                list.Columns.Add("Тег");
+                list.Columns.Add("Номер");
+                list.Columns.Add("Стр.");
+                FitColumns();
             }
             int focus = selected == null ? -1 : selected.Code.Start;
             ListViewItem current = null;

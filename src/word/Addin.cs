@@ -204,7 +204,7 @@ namespace IndexWord
                 ClosePicker();
                 if (id == "reference")
                 {
-                    picker = new ReferencePicker(app, field => OpenTag(field, false));
+                    picker = new ReferencePicker(app);
                     picker.FormClosed += delegate { picker = null; };
                     picker.Open(Commands.OwnerOf(app));
                 }

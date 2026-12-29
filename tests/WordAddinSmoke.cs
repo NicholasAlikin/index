@@ -9,6 +9,77 @@ namespace IndexWord
     // Compiled into the separate test driver, never registered in Word.
     public static class Smoke
     {
+        public static void PickerWindow()
+        {
+            string path = @"Software\IndexPickerSmoke-" + Guid.NewGuid().ToString("N");
+            string key = @"HKEY_CURRENT_USER\" + path;
+            var area = Screen.PrimaryScreen.WorkingArea;
+            try
+            {
+                System.Drawing.Size enlarged;
+                using (var picker = new ReferencePicker(key))
+                {
+                    var list = picker.Controls.OfType<ListView>().Single();
+                    var original = picker.Size;
+                    var before = list.Size;
+                    list.Columns.Add("Tag");
+                    list.Columns.Add("Number");
+                    list.Columns.Add("Page");
+                    for (int i = 0; i < 100; ++i) list.Items.Add(i.ToString());
+                    var handle = picker.Handle;
+                    var target = list.Handle;
+                    picker.Width += 120;
+                    picker.Height += 100;
+                    enlarged = picker.Size;
+                    Check(list.Width > before.Width && list.Height > before.Height, "List did not grow");
+                    picker.SaveSize();
+                    picker.ToggleList();
+                    Check(picker.Width == original.Width && picker.Height < original.Height, "Compact size");
+                    picker.SaveSize();
+                    picker.ToggleList();
+                    Check(picker.Size == enlarged && list.Height == before.Height + 100, "Expand size");
+                    list.Items[2].Focused = list.Items[2].Selected = true;
+                    var proc = list.GetType().GetMethod("WndProc",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                    Action<int> wheel = delta => proc.Invoke(list, new object[] {
+                        Message.Create(target, 0x020A, new IntPtr(delta << 16), IntPtr.Zero) });
+                    if (SystemInformation.MouseWheelScrollLines != 0)
+                    {
+                        wheel(-480);
+                        int first = list.TopItem.Index;
+                        Check(first > 0, "Wheel did not scroll");
+                        wheel(480);
+                        Check(list.TopItem.Index == 0, "Reverse wheel");
+                        for (int i = 0; i < 8; ++i) wheel(-60);
+                        Check(list.TopItem.Index == first && list.Items[2].Selected, "Wheel burst or selection");
+                    }
+                    picker.ToggleList();
+                    picker.Close();
+                }
+                for (int i = 0; i < 2; ++i)
+                using (var reopened = new ReferencePicker(key))
+                {
+                    var handle = reopened.Handle;
+                    var minimum = reopened.Size;
+                    reopened.RestoreWindow(area);
+                    Check(reopened.Height < minimum.Height && reopened.Width == minimum.Width, "Reopen hidden");
+                    if (i == 1)
+                    {
+                        reopened.ToggleList();
+                        Check(reopened.Size == enlarged, "Restore after hidden reopen");
+                    }
+                    reopened.Close();
+                }
+                using (var reopened = new ReferencePicker(key))
+                {
+                    reopened.RestoreWindow(area);
+                    Check(reopened.Size == enlarged, "Reopen size");
+                }
+            }
+            finally { Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(path, false); }
+            Console.WriteLine("PASS: picker wheel, saved size and list visibility across closes.");
+        }
+
         public static void Run(object application, string mode)
         {
             Commands.Execute((Word.Application)application, mode);
@@ -34,8 +105,8 @@ namespace IndexWord
 
         public static void Numbers(object application)
         {
-            Check(Tags.Valid("eq:энергия-2.а_1") && Tags.Valid(new string('t', 48)), "Valid tags rejected");
-            foreach (string value in new[] { "", " a", ".1", "x y", "x\r", "{a}", "x\\z", new string('t', 49) })
+            Check(Tags.Valid("Сила, опора 1") && Tags.Valid("eq:энергия-2.а_1") && Tags.Valid(new string('t', 48)), "Valid tags rejected");
+            foreach (string value in new[] { "", " a", ".1", "x\r", "{a}", "x\\z", new string('t', 49) })
                 Check(!Tags.Valid(value), "Bad tag accepted: " + value);
             Check(WordShortcuts.Command(true, false, true) == "inline" &&
                   WordShortcuts.Command(false, false, true) == "display" &&
@@ -249,7 +320,7 @@ namespace IndexWord
             Check(String.Join(" ", names) == "eq:кинетика eq:баланс eq:длина eq:ширина", "Unexpected tags " + String.Join(" ", names));
             var links = doc.Fields.Cast<Word.Field>().Where(f => f.Type == Word.WdFieldType.wdFieldRef);
             Check(String.Join(" ", links.Select(f => f.Result.Text)) == "[1] [2]", "REF after reformat");
-            using (var picker = new ReferencePicker((Word.Application)application, null))
+            using (var picker = new ReferencePicker((Word.Application)application))
             {
                 var list = picker.Controls.OfType<ListView>().Single();
                 var handle = list.Handle;

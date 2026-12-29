@@ -200,8 +200,26 @@ FormulaLayout::Bounds FormulaLayout::Measure(FontSource& fonts, const FormulaDat
         previous = box;
         ++at;
     }
+    // Align the first marker of each row within this field only.
+    std::vector<std::pair<size_t, double>> anchors;
+    double target = left;
+    for (auto i = firstRow; i < rows_.size(); ++i) {
+        const auto& row = rows_[i];
+        if (stops_[row.first].field != field) continue;
+        for (int j = row.first; j < row.last; ++j) {
+            if (data.text[j] != Formula::alignPoint || stops_[j].field != field) continue;
+            anchors.emplace_back(i, stops_[j].x);
+            target = std::max(target, stops_[j].x);
+            break;
+        }
+    }
+    for (auto [i, pos] : anchors) {
+        const auto& row = rows_[i];
+        for (int j = row.first; j <= row.last; ++j) stops_[j].x += target-pos;
+        x = std::max(x, stops_[row.last].x + stops_[row.last].blank);
+    }
     const auto align = data.AlignmentAt(at);
-    if (align != RowAlign::Left) {
+    if (anchors.empty() && align != RowAlign::Left) {
         for (auto i = firstRow; i < rows_.size(); ++i) {
             const auto& row = rows_[i];
             if (stops_[row.first].field != field) continue;
@@ -266,6 +284,16 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
                 x += stops_[at].blank;
             }
             return bounds;
+        }
+        if (text[at] == L'\t' || text[at] == Formula::alignPoint) {
+            if (text[at] == L'\t') {
+                const double left = stops_[first].x, step = 2 * em;
+                x = left + (std::floor((x-left)/step) + 1) * step;
+            }
+            previous = 0;
+            italicCorrection = 0;
+            ++at;
+            continue;
         }
         if (Tpl::Reserved(text[at])) {
             italicCorrection = 0;

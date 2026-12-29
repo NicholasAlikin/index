@@ -135,7 +135,7 @@ class ShortcutSmoke final : public CWinApp {
                 }
             }
         }
-        CHECK(cells == 514 && labelled == 185);
+        CHECK(cells == 514 && labelled == 187);
         CHECK(Palette::Hint(18, 5) == L"Матрица 3 × 3 (Ctrl+M, 3)");
         CHECK(Palette::Hint(18, 11) == L"Матрица произвольного размера… (Ctrl+M, N)");
         CHECK(Palette::Hint(10, 0) == L"Круглые скобки (Ctrl+9)");
@@ -184,7 +184,18 @@ class ShortcutSmoke final : public CWinApp {
             f.Undo();
             CHECK(f.Text().empty());
         }
-        CHECK(used.size() == 141);
+        CHECK(used.size() == 144);
+        f.Load(L"");
+        CHECK(Key(ctrl|VK_TAB) && Key(ctrl|VK_OEM_1) && f.Text() == L"\t\5");
+        f.Load(L"ab");
+        f.Move(2);
+        CHECK(Key(ctrl|VK_OEM_3) && f.Text() == std::wstring({L'a', Tpl::accent+7, L'b', Formula::close}));
+        CHECK(f.Caret() == 4);
+        f.Undo();
+        CHECK(f.Text() == L"ab" && !f.Selected());
+        CHECK(Key(ctrl|'6') && Key('1') && f.Text()[1] == Tpl::accent+8);
+        CHECK(Key(ctrl|shift|'S') && f.Selection().first == 0 && f.Selection().second == f.Size());
+        f.Load(L"");
         CHECK(Shortcut(Tpl::fence + 4, false) == L"Ctrl+T, |");
         CHECK(Key(ctrl|'T') && !Key(VK_OEM_5) && f.Text().empty());
         CHECK(Key(VK_ESCAPE) && IsWindow(edit_));

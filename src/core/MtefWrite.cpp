@@ -68,6 +68,10 @@ class Writer {
     void letter(size_t i, int level, int embell = 0)
     {
         auto c = data.text[i];
+        if (c == Formula::alignPoint || c == L'\t') {
+            problem({i,i+1}, c == Formula::alignPoint ? L"Метка выравнивания" : L"Табуляция");
+            return;
+        }
         if ((c >= 0xd800 && c <= 0xf8ff) || c >= 0xfffd) {
             if (c < 0xdc00 || c > 0xdfff)
                 problem({i,i+(c < 0xdc00 ? 2 : 1)},L"Знак вне таблицы MathType");

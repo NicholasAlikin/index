@@ -118,7 +118,7 @@ namespace IndexWord
                         }
                         catch (Exception ex)
                         {
-                            throw new InvalidOperationException("Формула № " + (done + 1) + ". " + ex.Message, ex);
+                            throw new ConversionFailure(done + 1, ex);
                         }
                         progress(++done, items.Count, null);
                     }

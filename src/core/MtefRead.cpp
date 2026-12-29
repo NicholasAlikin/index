@@ -13,7 +13,7 @@ using std::to_wstring;
 enum Record { End, Line, Char, Tmpl, Pile, Matrix, Embell, Ruler, FontStyleDef, Size,
               Full, Sub, Sub2, Sym, SubSym, Color, ColorDef, FontDef, Preferences, Encoding };
 struct Node {
-    int type = 0, id = 0, variation = 0, face = 0, size = 0;
+    int fontPosition = 0, type = 0, id = 0, variation = 0, face = 0, size = 0;
     bool empty = false;
     MatrixMark matrixSpec;
     std::vector<Node> children;
@@ -140,8 +140,17 @@ class Reader {
                 const int face = byte();
                 n.face = face == 255 ? word()-32768 : face-128;
                 if (!(flags & 32)) n.id = word();
-                if (flags & 4) byte();
-                if (flags & 16) word();
+                if (flags & 4) n.fontPosition = byte();
+                if (flags & 16) n.fontPosition = word();
+                // MathType space codes (MTCode), not private font glyphs.
+                switch (n.id) {
+                case 0xef01: n.id = 0x200b; break;
+                case 0xef02: n.id = 0x2009; break;
+                case 0xef03: n.id = 0x205f; break;
+                case 0xef04: n.id = 0x2004; break;
+                case 0xef05: n.id = 0x2003; break;
+                case 0xef08: n.id = 0x200a; break;
+                }
                 break;
             }
             case Tmpl:
@@ -155,12 +164,12 @@ class Reader {
                 MatrixSpec spec;
                 byte();
                 const int horizontal = byte();
-                // With one row each cell spans its column, so alignment is immaterial.
+                // MathType also emits zero for matrices without explicit column alignment.
                 spec.horizontal = MatrixSpec::Horizontal(horizontal-1);
                 spec.vertical = MatrixSpec::Vertical(byte());
                 spec.rows = byte();
                 spec.cols = byte();
-                if (!horizontal && spec.rows == 1) spec.horizontal = MatrixSpec::Horizontal::Left;
+                if (!horizontal) spec.horizontal = MatrixSpec::Horizontal::Left;
                 if (!spec.Valid()) fail(L"Размер или выравнивание матрицы недоступны в index");
                 partitions(spec.rowLines,spec.rows);
                 partitions(spec.colLines,spec.cols);
@@ -178,7 +187,10 @@ class Reader {
     void preview(const Node& n, wstring& s) const
     {
         if (s.size() >= 80) return;
-        if (n.type == Char) s += n.id >= 32 && n.id < 0xd800 ? wchar_t(n.id) : L'□';
+        if (n.type == Char) {
+            if (n.id >= 32 && n.id < 0xd800) s += wchar_t(n.id);
+            else s += L"[" + unicode(n.id) + L"]";
+        }
         if (n.type == Line) s += L'{';
         for (const auto& child : n.children) preview(child,s);
         if (n.type == Line) s += L'}';
@@ -196,10 +208,44 @@ class Reader {
         out.text += c;
         out.marks.push_back(mark);
     }
-    void symbol(const Node& n, int level)
+    // A private MTCode may still have an independent position in the
+    // original font. Use it for identification only, never for conversion.
+    static wchar_t displaySign(const Node& n)
     {
+        switch (n.id) {
+        case 0xe901: return L'⩲';
+        case 0xe902: return L'⩱';
+        case 0xe903: return L'⨦';
+        case 0xe904: return L'⨤';
+        }
+        if (n.face != 4 && n.face != 5 && n.face != 6 && n.face != 11) return 0;
+        int pos = n.fontPosition;
+        if (!pos && n.id >= 0xf020 && n.id <= 0xf0ff) pos = n.id;
+        if (pos >= 0xf020 && pos <= 0xf0ff) pos -= 0xf000;
+        if (pos < 32 || pos > 255) return 0;
+        for (wchar_t c = 0xa0; c <= 0x2bff; ++c)
+            if (SymbolCode(c,n.face == 11) == 0xf000 + pos) return c;
+        return 0;
+    }
+    void symbol(const Node& n, int level, const Node& line)
+    {
+        if (n.id == 0xef00) { put(Formula::alignPoint); return; }
         if (n.id < 32 || (n.id >= 0xd800 && n.id <= 0xf8ff) || n.id >= 0xfffd) {
-            problem(n,n.id ? L"Знак " + unicode(n.id) : L"Знак без кода Unicode");
+            if (++issues <= 5) {
+                const auto sign = displaySign(n);
+                wstring label = sign ? wstring(1,sign) : n.id == 0xef06 ? L"пробел в два кегля" : L"?";
+                problems += L"\n• Знак [" + unicode(n.id) + L"] ";
+                const auto index = size_t(&n - line.children.data());
+                wstring before, after;
+                for (auto i = index; i > 0 && index-i < 10 && line.children[i-1].type == Char; --i) {
+                    wstring ch;
+                    preview(line.children[i-1],ch);
+                    before = ch + before;
+                }
+                for (auto i = index+1; i < line.children.size() && i-index <= 10 && line.children[i].type == Char; ++i)
+                    preview(line.children[i],after);
+                problems += before + L"⟦" + label + L"⟧" + after;
+            }
             return;
         }
         for (const auto& e : n.children) {
@@ -237,7 +283,7 @@ class Reader {
             if (n.type == Pile) {
                 if (!initial) put(L'\n');
                 field(child,level);
-            } else if (child.type == Char) symbol(child,level);
+            } else if (child.type == Char) symbol(child,level,n);
             else if (child.type == Pile) align = field(child,level);
             else if (child.type == Matrix) {
                 Mark mark;

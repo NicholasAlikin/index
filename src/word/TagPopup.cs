@@ -13,7 +13,7 @@ namespace IndexWord
     {
         const string NameKey = "index.TagPopup.68D31A42";
         static readonly int EditorClosed = RegisterWindowMessage(NameKey);
-        const string Rules = "Начните с буквы или цифры. До 48 знаков.\nРазрешены буквы, цифры и знаки : _ . -";
+        internal const string Rules = "Начните с буквы или цифры. До 48 знаков.\nБуквы, цифры, пробел и знаки , : _ . -";
         readonly Word.Field field;
         readonly TextBox edit = new TextBox { AccessibleName = "Тег формулы", BorderStyle = BorderStyle.None };
         readonly ToolTip tip = new ToolTip { ShowAlways = true };

@@ -19,6 +19,8 @@ public:
 protected:
     COleServerItem* OnGetEmbeddedItem() override;
     afx_msg void SaveToWord();
+    afx_msg void SaveAsFile();
+    afx_msg void OpenFileWindow();
     afx_msg void Cancel();
     afx_msg void UpdateFileCommand(CCmdUI* ui);
     afx_msg void CopyObject();
@@ -27,6 +29,8 @@ protected:
 
 private:
     bool Commit();
+    void WriteFileCopy(bool choose);
+    CString filePath_;
     Formula draft_;
     FormulaData saved_;
     HWND tagPopup_ = nullptr;

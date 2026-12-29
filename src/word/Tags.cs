@@ -12,7 +12,7 @@ namespace IndexWord
         const string Mode = "IndexEquationTags";
         const string Prefix = "IndexTag_";
         internal const int Limit = 48;
-        static readonly Regex Allowed = new Regex(@"\A[\p{L}0-9][\p{L}0-9:_.-]*\z");
+        static readonly Regex Allowed = new Regex(@"\A[\p{L}0-9][\p{L}0-9:_., -]*\z");
 
         static Word.Variable Find(Word.Document doc, string key)
         {

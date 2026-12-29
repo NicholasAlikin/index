@@ -30,6 +30,13 @@ int MtefTests()
                  3,0,28,0,0,1,1,11,1,0,2,0,136,'2',0,0,0,0,0};
     CHECK(Read(sample).data.text == L"α\2" L"2\3");
     CHECK(Read(sample).data.marks.front().style == Style::Math);
+    Bytes spaces{5,1,0,7,9,0,0,10,1,0,2,0,152,4,0xef,2,0,152,4,0xef,0,0};
+    CHECK(Read(spaces).data.text == L"\u2004\u2004");
+    spaces[13] = 0xfe;
+    auto error = Read(spaces).error;
+    CHECK(error.find(L"U+EFFE") != std::wstring::npos && error.find(L'□') == std::wstring::npos);
+    Bytes unknown{5,1,0,7,9,0,0,10,1,0,2,4,134,0xfe,0xef,0x2d,0,0};
+    CHECK(Read(unknown).error.find(L"⟦−⟧") != std::wstring::npos);
     Bytes faces{5,1,0,7,9,0,0,10,1,0,2,0,130,'*',0,2,0,134,'=',0,2,0,129,'+',0,
                 2,0,135,'f',0,2,0,130,'s',0,0,0};
     const auto mixed = Read(faces);

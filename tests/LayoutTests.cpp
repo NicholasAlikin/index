@@ -42,6 +42,13 @@ struct Fixture final : FontSource {
 int Geometry()
 {
     Fixture fonts;
+    {
+        Formula f;
+        CHECK(f.Insert(L"a\5x\nbbb\5y\tz"));
+        FormulaLayout layout(f.Data(), fonts);
+        CHECK(Near(layout.Stops()[2].x, layout.Stops()[8].x));
+        CHECK(layout.Stops()[10].x > layout.Stops()[9].x);
+    }
     Formula f;
     f.Load(L"123\n4");
     f.SetAlignment(RowAlign::Center);

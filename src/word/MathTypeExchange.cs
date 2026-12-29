@@ -289,8 +289,16 @@ namespace IndexWord
                 if (dialog.ShowDialog(owner) != DialogResult.OK) return;
                 string warning = null;
                 int count = 0;
-                using (var window = new ExportProgress(editor))
-                    if (!window.Run(owner, report => count = SaveCopy(source, dialog.FileName, toIndex, out warning, report))) return;
+                try
+                {
+                    using (var window = new ExportProgress(editor))
+                        if (!window.Run(owner, report => count = SaveCopy(source, dialog.FileName, toIndex, out warning, report))) return;
+                }
+                catch (ConversionFailure error)
+                {
+                    ShowFailure(owner, source, toIndex, error);
+                    return;
+                }
                 MessageBox.Show(owner, "Формул преобразовано в " + editor + " — " + count + ".\n" +
                                 warning + dialog.FileName, "Сохранить как — " + editor, MessageBoxButtons.OK,
                                 warning == null ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
@@ -392,7 +400,7 @@ namespace IndexWord
                 for (int i = pending.Count - 1; i >= 0; --i)
                 {
                     try { Replace(pending[i], toIndex, converter); }
-                    catch (Exception ex) { throw new InvalidOperationException("Формула № " + (i + 1) + ". " + ex.Message, ex); }
+                    catch (Exception ex) { throw new ConversionFailure(i + 1, ex); }
                     progress(pending.Count - i, pending.Count, null);
                 }
             }

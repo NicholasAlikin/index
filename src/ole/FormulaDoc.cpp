@@ -1,10 +1,13 @@
 #include "FormulaDoc.h"
 #include "res/resource.h"
 #include <algorithm>
+#include <afxdlgs.h>
 #include <wrl/client.h>
 
 IMPLEMENT_DYNCREATE(FormulaDoc, COleServerDoc)
 BEGIN_MESSAGE_MAP(FormulaDoc, COleServerDoc)
+    ON_COMMAND(ID_FILE_OPEN, &FormulaDoc::OpenFileWindow)
+    ON_COMMAND(ID_FILE_SAVE_AS, &FormulaDoc::SaveAsFile)
     ON_COMMAND(ID_FORMULA_SAVE, &FormulaDoc::SaveToWord)
     ON_COMMAND(ID_FORMULA_CANCEL, &FormulaDoc::Cancel)
     ON_UPDATE_COMMAND_UI(ID_FORMULA_SAVE, &FormulaDoc::UpdateFileCommand)
@@ -15,6 +18,7 @@ END_MESSAGE_MAP()
 
 BOOL FormulaDoc::OnNewDocument()
 {
+    filePath_.Empty();
     saved_ = {};
     saved_.profile = Profile::ForNew();
     draft_.LoadData(saved_);
@@ -75,9 +79,72 @@ bool FormulaDoc::Commit()
     return ok;
 }
 
+namespace {
+constexpr wchar_t fileFilter[] = L"Формула index (*.index)|*.index||";
+}
+
+void FormulaDoc::OpenFileWindow()
+{
+    CFileDialog dialog(TRUE, L"index", nullptr, OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR, fileFilter, GetFirstFrame());
+    if (busy_ || dialog.DoModal() != IDOK) return;
+    try {
+        CFile file(dialog.GetPathName(), CFile::modeRead | CFile::shareDenyWrite);
+        auto length = file.GetLength();
+        if (length % 2 || length > FormulaData::maxContents * 2)
+            AfxThrowArchiveException(CArchiveException::badSchema);
+        std::wstring bytes(size_t(length / 2), 0);
+        auto data = file.Read(bytes.data(), UINT(length)) == length ? FormulaData::ReadContents(bytes) : std::nullopt;
+        if (!data) AfxThrowArchiveException(CArchiveException::badSchema);
+        auto* doc = static_cast<FormulaDoc*>(GetDocTemplate()->OpenDocumentFile(nullptr, FALSE, TRUE));
+        if (!doc) return;
+        doc->filePath_ = dialog.GetPathName();
+        doc->SetTitle(dialog.GetFileName());
+        doc->saved_ = *data;
+        doc->draft_.LoadData(std::move(*data));
+        doc->UpdateAllViews(nullptr);
+    } catch (CException* e) {
+        e->Delete();
+        GetFirstFrame()->MessageBox(L"Не удалось прочитать файл формулы index.", L"index", MB_ICONWARNING);
+    }
+}
+
+void FormulaDoc::SaveAsFile() { WriteFileCopy(true); }
+
+void FormulaDoc::WriteFileCopy(bool choose)
+{
+    if (busy_) return;
+    CString path = filePath_;
+    if (path.IsEmpty() || choose) {
+        CFileDialog dialog(FALSE, L"index", path, OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR, fileFilter, GetFirstFrame());
+        if (dialog.DoModal() != IDOK) return;
+        path = dialog.GetPathName();
+    }
+    wchar_t temp[MAX_PATH]{};
+    try {
+        CString folder = path.Left(path.ReverseFind(L'\\') + 1);
+        if (!GetTempFileNameW(folder, L"idx", 0, temp)) AfxThrowFileException(CFileException::accessDenied);
+        CFile file(temp, CFile::modeWrite | CFile::shareExclusive);
+        const auto contents = draft_.Data().Contents();
+        file.Write(contents.data(), UINT(contents.size() * sizeof(wchar_t)));
+        file.Close();
+        if (!MoveFileExW(temp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            AfxThrowFileException(CFileException::accessDenied);
+        if (!IsEmbedded()) {
+            filePath_ = path;
+            SetTitle(path.Mid(path.ReverseFind(L'\\') + 1));
+            saved_ = draft_.Data();
+        }
+    } catch (CException* e) {
+        e->Delete();
+        if (*temp) DeleteFileW(temp);
+        GetFirstFrame()->MessageBox(L"Не удалось сохранить формулу. Проверьте путь и права записи.", L"index", MB_ICONERROR);
+    }
+}
+
 void FormulaDoc::SaveToWord()
 {
-    if (!IsEmbedded() || busy_) return;
+    if (busy_) return;
+    if (!IsEmbedded()) { WriteFileCopy(false); return; }
     // MFC skips IOleClientSite::SaveObject during a cross-thread SendMessage.
     if (InSendMessage()) {
         GetFirstFrame()->PostMessage(WM_COMMAND, ID_FORMULA_SAVE);
@@ -88,7 +155,10 @@ void FormulaDoc::SaveToWord()
 
 void FormulaDoc::UpdateFileCommand(CCmdUI* ui)
 {
-    if (ui->m_nID == ID_FORMULA_SAVE) ui->Enable(IsEmbedded() && !busy_);
+    if (ui->m_nID == ID_FORMULA_SAVE) {
+        ui->SetText(IsEmbedded() ? L"&Обновить в Word\tCtrl+S" : L"&Сохранить\tCtrl+S");
+        ui->Enable(!busy_);
+    }
     else ui->SetText(IsEmbedded() ? L"&Закрыть без изменений" : L"&Закрыть\tAlt+F4");
 }
 
@@ -166,7 +236,8 @@ BOOL FormulaDoc::SaveModified()
 {
     if (busy_) return FALSE;
     if (!IsEmbedded()) {
-        return GetFirstFrame()->MessageBox(L"Закрыть окно создания формулы?", L"index",
+        return GetFirstFrame()->MessageBox(draft_.Data() == saved_ ? L"Закрыть окно формулы?" :
+                                          L"Закрыть формулу без сохранения изменений?", L"index",
                                           MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES;
     }
     if (draft_.Data() == saved_) return TRUE;

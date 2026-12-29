@@ -35,6 +35,7 @@ constexpr Binding bindings[] = {
     {op+5, integral, shift|'1'}, {op+7, integral, 'S'}, {op+9, ctrl|'I'},
     {op+11, integral, alt|'S'}, {op+13, integral, alt|'1'},
 
+    {L'∂', K, 'D'}, {L'∇', K, 'N'},
     {L'±', symbols, equal}, {L'∓', symbols, shift|equal}, {L'×', K, 'T'},
     {L'∗', symbols, shift|'8'}, {L'÷', symbols, slashKey}, {L'⋅', symbols, dot},
     {L'⟨', symbols, shift|comma}, {L'⟩', symbols, shift|dot},
@@ -53,7 +54,7 @@ constexpr Binding bindings[] = {
     {accent+11, ctrl|alt|quote}, {accent+12, ctrl|shift|quote},
     {accent+13, mark, alt|quote}, {extraAccent+1, mark, grave}, {negation, mark, 'N'},
     {strike, mark, alt|minus}, {strike+1, mark, 'X'}, {strike+2, mark, slashKey}, {strike+3, mark, backslash},
-    {accent+8, ctrl|alt|dot}, {accent+9, mark, '2'}, {accent+10, mark, '3'}, {extraAccent+11, mark, '4'},
+    {accent+8, ctrl|alt|dot}, {accent+8, mark, '1'}, {accent+9, mark, '2'}, {accent+10, mark, '3'}, {extraAccent+11, mark, '4'},
     {under+5, mark, shift|'1'}, {under+6, mark, shift|'2'}, {under+7, mark, shift|'3'},
     {under+12, mark, shift|'4'}, {accent, ctrl|minus}, {accent+7, ctrl|grave},
     {accent+4, mark, '9'}, {accent+18, mark, '0'}, {accent+6, mark, '6'},

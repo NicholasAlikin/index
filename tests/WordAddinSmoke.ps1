@@ -11,6 +11,7 @@ $complex = Join-Path $build "WordHeadings-$([guid]::NewGuid()).docx"
 [void][Reflection.Assembly]::LoadFrom((Join-Path $build 'WordSmoke.dll'))
 
 Add-Type -AssemblyName System.Windows.Forms
+[IndexWord.Smoke]::PickerWindow()
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -151,6 +152,21 @@ function Set-TestTag([string]$tag, [string]$button) {
     if ([IndexSmoke]::IsWindow($form)) { throw "Tag popup did not close on $button for $tag." }
 }
 
+function Set-TestCellTag([IntPtr]$form, [string]$tag, [int]$key) {
+    Write-Host "Editing tag cell $tag"
+    $list = [NumberMouse]::Control($form,'SysListView32','')
+    [NumberMouse]::EditFirstTag($form)
+    for ($i=0; $i -lt 30; ++$i) {
+        Start-Sleep -Milliseconds 50
+        try { $cell = [NumberMouse]::Control($list,'EDIT',''); break } catch {}
+    }
+    if (!$cell -or [NumberMouse]::Focus() -ne $cell) { throw 'Expected an active tag cell.' }
+    [IndexSmoke]::SetText($cell,$tag)
+    [IndexSmoke]::PostKey($cell,$key)
+    for ($i=0; $i -lt 40 -and [IndexSmoke]::IsWindow($cell); ++$i) { Start-Sleep -Milliseconds 50 }
+    if ([IndexSmoke]::IsWindow($cell)) { throw 'Tag cell still active.' }
+}
+
 function Test-Picker {
     Add-Type -TypeDefinition @'
 using System;
@@ -264,11 +280,14 @@ public static class NumberMouse {
     $word.Selection.TypeParagraph()
     Invoke-NumberButton 'Вставить ссылку…'
     $pickerForm = Get-TestPrompt 'Ссылка на формулу — index'
-    [NumberMouse]::EditFirstTag($pickerForm)
-    Set-TestTag 'eq:первый' 'Enter'
-    [NumberMouse]::EditFirstTag($pickerForm)
-    Set-TestTag 'eq:новый' 'Enter'
-    if (!@($doc.Variables | Where-Object Value -eq 'eq:новый').Count -or
+    if ([Microsoft.Win32.Registry]::GetValue('HKEY_CURRENT_USER\Software\index\Word','ReferenceListHidden',0) -eq 1) {
+        [NumberMouse]::Push($pickerForm,'Показать список')
+        Start-Sleep -Milliseconds 350
+    }
+    Set-TestCellTag $pickerForm 'eq:первый' 13
+    if (!@($doc.Variables | Where-Object Value -eq 'eq:первый').Count) { throw 'Enter did not save tag.' }
+    Set-TestCellTag $pickerForm 'Сила, опора 1' 9
+    if (!@($doc.Variables | Where-Object Value -eq 'Сила, опора 1').Count -or
         @($doc.Variables | Where-Object Name -eq 'IndexEquationTags').Count) { throw 'Tag edit changed mode or failed.' }
     [NumberMouse]::Push($pickerForm,'Отмена')
     Start-Sleep -Milliseconds 300
@@ -307,7 +326,7 @@ public static class NumberMouse {
         [NumberMouse]::Click($frame,$wordId,$x+$w/2,$y+$h/2,$true)
         $popup = Get-TestPrompt 'Тег формулы — index'
         $inputBox = [NumberMouse]::Control($popup,'EDIT','')
-        foreach ($bad in 'с пробелом',('x'*49),'EQ:БАЛАНС') {
+        foreach ($bad in 'тег{1}',('x'*49),'EQ:БАЛАНС') {
             [IndexSmoke]::SetText($inputBox,$bad)
             [IndexSmoke]::PostKey($inputBox,13)
             Start-Sleep -Milliseconds 250
@@ -487,7 +506,16 @@ try {
         if (!$word.COMAddIns.Item('Index.WordAddin').Connect) { throw 'Index.WordAddin not connected.' }
         $word.Visible = $true
         Start-Sleep -Milliseconds 800
-        if ($Picker) { Test-Picker; return }
+        if ($Picker) {
+            $settings = 'HKEY_CURRENT_USER\Software\index\Word'
+            $hidden = [Microsoft.Win32.Registry]::GetValue($settings,'ReferenceListHidden',$null)
+            try { Test-Picker }
+            finally {
+                if ($null -ne $hidden) { [Microsoft.Win32.Registry]::SetValue($settings,'ReferenceListHidden',$hidden) }
+                else { Remove-ItemProperty -LiteralPath 'HKCU:\Software\index\Word' -Name ReferenceListHidden -ErrorAction SilentlyContinue }
+            }
+            return
+        }
         Test-ShortcutSwitch
     }
     Invoke-Equation right 'a=b'

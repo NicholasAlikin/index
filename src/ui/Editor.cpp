@@ -445,11 +445,29 @@ BOOL EditorView::PreTranslateMessage(MSG* message)
         if (handled) {
             if (command) OnCmdMsg(command, CN_COMMAND, nullptr, nullptr);
             else if (code) {
-                if (!Palette::Insert(formula, code)) ::MessageBeep(MB_ICONWARNING);
+                const bool accent = (code >= Tpl::accent && code < Tpl::accent + Tpl::accents.size() &&
+                    (code < Tpl::accent+11 || code > Tpl::accent+13)) ||
+                    (code >= Tpl::under && code < Tpl::under + Tpl::unders.size()) ||
+                    code == Tpl::extraAccent + 11 || (code >= Tpl::wideAccent && code <= Tpl::wideAccent + 2);
+                if (!(accent ? formula.Accent(code) : Palette::Insert(formula, code))) ::MessageBeep(MB_ICONWARNING);
                 edit_.Refresh();
             }
             return TRUE;
         }
+    }
+    const int chord = Keys::PhysicalKey(key, HIWORD(message->lParam) & 0x1ff, modifiers);
+    if (chord == (Keys::ctrl|VK_TAB) || chord == (Keys::ctrl|VK_OEM_1)) {
+        const wchar_t token = key == VK_TAB ? L'\t' : Formula::alignPoint;
+        if (!formula.Insert({&token, 1})) ::MessageBeep(MB_ICONWARNING);
+        edit_.Refresh();
+        return TRUE;
+    }
+    if (chord == (Keys::ctrl|Keys::shift|'S')) {
+        const int start = formula.FieldStart(), end = formula.FieldEnd();
+        formula.Move(start);
+        formula.Move(end, true);
+        edit_.Refresh(false);
+        return TRUE;
     }
     if (key == VK_RETURN && modifiers == Keys::ctrl) {
         auto* doc = static_cast<FormulaDoc*>(GetDocument());
