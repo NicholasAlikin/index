@@ -5,6 +5,11 @@ namespace Latex {
 namespace {
 using namespace std::literals;
 
+std::wstring depthError()
+{
+    return L"Превышена допустимая вложенность полей (" + std::to_wstring(Formula::maxDepth) + L").";
+}
+
 // Limits and root degrees precede the body in LaTeX, but follow it in INDX.
 // Keep their marks alongside the text while reordering the fields.
 struct Field {
@@ -158,13 +163,14 @@ void Parser::Atom(Field& out, int depth, bool degree, bool argument)
         const auto env = t == L"{" ? L""sv : Environment();
         if (env == L"matrix") {
             if (depth >= Formula::maxDepth)
-                throw Error{start, t.size(), L"Допустимо не более шести уровней вложенности полей."};
+                throw Error{start, t.size(), depthError()};
             Matrix(out, depth + 1);
         } else {
             if (!env.empty() && env != L"gathered")
                 throw Error{start, pos_ - start, L"Поддерживаются только окружения matrix и gathered."};
             // Neither plain groups nor gathered add a template to the model.
-            if (++groups_ > 32) throw Error{start, t.size(), L"Слишком много вложенных групп LaTeX."};
+            if (++groups_ > Formula::maxDepth + 32)
+                throw Error{start, t.size(), L"Слишком много вложенных групп LaTeX."};
             Sequence(out, depth);
             --groups_;
         }
@@ -195,7 +201,7 @@ void Parser::Atom(Field& out, int depth, bool degree, bool argument)
         throw Error{start, t.size(), L"Неизвестная команда LaTeX " + std::wstring(t.substr(0, 40))};
     }
     if (++depth > Formula::maxDepth)
-        throw Error{start, t.size(), L"Допустимо не более шести уровней вложенности полей."};
+        throw Error{start, t.size(), depthError()};
     const size_t open = out.text.size();
     out.Token(0); // Resolve the template once all its arguments are known.
     if (t == L"_" || t == L"^") {

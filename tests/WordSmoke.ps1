@@ -65,21 +65,23 @@ function Get-VectorHash([byte[]]$wmf) {
     # Word may include a 22-byte placeable header before METAHEADER.
     $start = if ([BitConverter]::ToUInt32($wmf, 0) -eq 0x9ac6cdd7u) { 22 } else { 0 }
     $offset = $start + 2 * [BitConverter]::ToUInt16($wmf, $start + 2)
+    $hasContours = $false
     while ($offset + 6 -le $wmf.Length) {
         $bytes = 2L * [BitConverter]::ToUInt32($wmf, $offset)
         if ($bytes -lt 6 -or $offset + $bytes -gt $wmf.Length) { throw 'Invalid WMF record.' }
-        if ([BitConverter]::ToUInt16($wmf, $offset + 4) -eq 0x0538) { # META_POLYPOLYGON
+        $fn = [BitConverter]::ToUInt16($wmf, $offset + 4)
+        if ($fn -in 0x0521,0x0a32) { throw 'Text disables smoothing in the Word preview.' }
+        if ($fn -eq 0x0538) { # META_POLYPOLYGON
             $count = [BitConverter]::ToUInt16($wmf, $offset + 6)
             $points = ($bytes - 8 - 2 * $count) / 4
             if (!$count -or $points -lt 3) { throw 'Empty WMF path.' }
+            $hasContours = $true
             Write-Host "WMF PolyPolygon: $count contours, $points points"
-            $hash = [Security.Cryptography.SHA256]::Create()
-            try { return [Convert]::ToHexString($hash.ComputeHash($wmf, $offset, $bytes)) }
-            finally { $hash.Dispose() }
         }
         $offset += $bytes
     }
-    throw 'Missing vector contours in Word preview.'
+    if (!$hasContours) { throw 'Missing vector contours in Word preview.' }
+    return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($wmf))
 }
 
 function Read-PartXml($zip, $name) {

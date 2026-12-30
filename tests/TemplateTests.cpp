@@ -112,6 +112,47 @@ int AllTemplates()
 int FencesAndOperators()
 {
     const auto frac = Wrap(fraction, L"x", L"y");
+    const auto tall = Wrap(fence, frac);
+    // Text anywhere in this WMF would disable smoothing for the tall signs.
+    {
+        HDC dc = CreateMetaFileW(nullptr);
+        CHECK(dc);
+        const auto sample = tall + Wrap(Formula::sup, L"2") + Wrap(op + 5, L"x") +
+                            Wrap(op, L"y" + Wrap(Formula::sub, L"мин"));
+        const bool drawn = Render::DrawWmf(dc, Layout(sample));
+        auto file = CloseMetaFile(dc);
+        CHECK(file && drawn);
+        const UINT bytes = GetMetaFileBitsEx(file, 0, nullptr);
+        std::vector<WORD> words(bytes / 2);
+        CHECK(bytes >= 18 && GetMetaFileBitsEx(file, bytes, words.data()) == bytes);
+        DeleteMetaFile(file);
+        int polygons = 0;
+        for (size_t i = words[1]; i < words.size();) {
+            CHECK(i + 3 <= words.size());
+            const size_t n = words[i] + (size_t(words[i+1]) << 16);
+            CHECK(n >= 3 && i + n <= words.size());
+            if (words[i+2] == META_POLYPOLYGON) {
+                CHECK(n >= 4);
+                polygons += words[i+3];
+            }
+            CHECK(words[i+2] != META_TEXTOUT && words[i+2] != META_EXTTEXTOUT);
+            i += n;
+        }
+        CHECK(polygons > 1); // More than the fraction rule alone.
+    }
+    for (bool upperFirst : {true, false}) {
+        const auto up = Wrap(Formula::sup, L"3"), down = Wrap(Formula::sub, L"4");
+        const auto line = Layout(tall + (upperFirst ? up + down : down + up) + L"x" + up + down);
+        const auto signs = FenceSigns(line);
+        CHECK(signs.size() == 2);
+        const auto& stops = line.Stops();
+        const auto start = tall.size() + 1;
+        const double upper = stops[start + (upperFirst ? 0 : 3)].baseline;
+        const double lower = stops[start + (upperFirst ? 3 : 0)].baseline;
+        CHECK(Near(upper, signs.back().top + line.Em() / 4));
+        CHECK(Near(lower, signs.back().bottom + line.Em() / 12));
+        CHECK(upper < stops[start + 7].baseline && lower > stops[start + 10].baseline);
+    }
     Formula selection;
     const auto nested = Wrap(fence, Wrap(halfFence, frac));
     selection.Load(nested + Wrap(fence, L"z"));

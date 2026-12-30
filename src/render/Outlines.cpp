@@ -72,6 +72,8 @@ public:
             for (size_t i = 1; i < shape.path.size(); ++i) Line(shape.path[i]);
             EndFigure(D2D1_FIGURE_END_CLOSED);
         }
+        // Even one TextOut record disables Word's smoothing for the entire WMF.
+        // Use the editor's glyph outlines for letters, scripts and MATH assemblies alike.
         for (const auto& run : layout.Runs()) {
             origin_ = run.origin;
             const auto& g = run.glyphs;

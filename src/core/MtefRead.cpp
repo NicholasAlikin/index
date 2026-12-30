@@ -34,7 +34,7 @@ class Reader {
     int records = 0, currentSize = 0;
     FormulaData out;
     wstring problems;
-    int issues = 0;
+    int issues = 0, fieldDepth = 0;
 
     [[noreturn]] void fail(const wstring& reason) const
     {
@@ -116,7 +116,9 @@ class Reader {
     }
     std::vector<Node> list(int depth)
     {
-        if (depth > 32) fail(L"Слишком глубокая вложенность формулы");
+        // A multiline slot adds TMPL, LINE, PILE and LINE. Allow a root line,
+        // its pile and a character with embellishments at the deepest level.
+        if (depth > 4 * Formula::maxDepth + 4) fail(L"Слишком глубокая вложенность формулы");
         std::vector<Node> nodes;
         for (;;) {
             const int type = byte();
@@ -205,6 +207,9 @@ class Reader {
     void put(wchar_t c, const Mark& mark = {})
     {
         if (out.text.size() >= Formula::maxUnits) fail(L"Превышена длина формулы index");
+        if (Formula::Opens(c) && ++fieldDepth > Formula::maxDepth)
+            fail(L"Вложенность полей превышает предел index (" + to_wstring(Formula::maxDepth) + L")");
+        if (c == Formula::close) --fieldDepth;
         out.text += c;
         out.marks.push_back(mark);
     }

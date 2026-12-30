@@ -33,6 +33,7 @@ def check_wmf(data):
         assert words >= 3 and end <= len(data)
         if fn == 0x626 and data[pos+10:pos+18] == b"indexBL1":
             fraction = struct.unpack_from("<I", data, pos+18)[0] / 1e6
+        assert fn not in (0x521, 0xA32), "Text disables Word's WMF smoothing"
         if fn == 0x538:
             count = struct.unpack_from("<H", data, pos + 6)[0]
             sizes = struct.unpack_from(f"<{count}H", data, pos + 8)

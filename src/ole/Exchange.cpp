@@ -138,7 +138,7 @@ void send(DWORD handle, const void* data, DWORD size)
 
 // In batch mode each storage is prefixed by its byte count. EOF is only
 // valid between requests. The ordinary one-object mode still reads to EOF.
-bool transfer(bool toIndex, bool batch)
+bool transfer(bool toIndex, bool batch, int halfPoints)
 {
     HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     DWORD remaining = MAXDWORD;
@@ -172,7 +172,13 @@ bool transfer(bool toIndex, bool batch)
     check(SUCCEEDED(StgOpenStorageOnILockBytes(src,nullptr,STGM_READ|STGM_SHARE_EXCLUSIVE,nullptr,0,&source)) &&
           SUCCEEDED(StgCreateDocfileOnILockBytes(dst,STGM_CREATE|STGM_READWRITE|STGM_SHARE_EXCLUSIVE,0,&output)));
     Preview preview;
-    if (toIndex) {
+    if (halfPoints) {
+        auto formula = readIndex(source);
+        check(formula.has_value(), L"Не удалось прочитать формулу index.");
+        formula->profile.sizes[0] = {halfPoints / 2.0, Unit::Pt};
+        check(formula->profile.ValidSizes(), L"Размер выходит за пределы профиля формулы index.");
+        preview = makeIndex(output,*formula);
+    } else if (toIndex) {
         Mtef::Import mt;
         check(ReadNative(source,mt),L"Выберите встроенную формулу MathType.");
         if (!mt.error.empty()) throw mt.error;
@@ -230,11 +236,11 @@ bool ReadNative(IStorage* storage, Mtef::Import& result)
     return true;
 }
 
-int Convert(bool toIndex, bool batch)
+int Convert(bool toIndex, bool batch, int halfPoints)
 {
     wstring error = L"Не удалось преобразовать формулу.";
     try {
-        while (transfer(toIndex,batch) && batch) {}
+        while (transfer(toIndex,batch,halfPoints) && batch) {}
         return 0;
     } catch (const wstring& why) { error = why; }
       catch (CException* e) { e->Delete(); }

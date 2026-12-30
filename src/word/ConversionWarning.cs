@@ -56,10 +56,36 @@ namespace IndexWord
             return number;
         }
 
+        static Image LoadPreview(MemoryStream stream)
+        {
+            if (stream.Length == 0) return null;
+            try { return Image.FromStream(stream); }
+            catch (ArgumentException) { return null; }
+            catch (OutOfMemoryException) { return null; }
+        }
+
+        static void EnableZoom(PictureBox box, string caption)
+        {
+            box.Cursor = Cursors.Hand;
+            box.AccessibleName = caption;
+            box.Click += delegate {
+                var area = Screen.FromControl(box).WorkingArea;
+                using (var window = new Form { Text = caption, StartPosition = FormStartPosition.CenterParent,
+                    ShowInTaskbar = false, Size = new Size(area.Width * 3 / 4, area.Height * 3 / 4) })
+                {
+                    window.Controls.Add(new PictureBox { Dock = DockStyle.Fill, BackColor = Color.White,
+                        Image = box.Image, SizeMode = PictureBoxSizeMode.Zoom });
+                    window.KeyPreview = true;
+                    window.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Escape) window.Close(); };
+                    window.ShowDialog(box.FindForm());
+                }
+            };
+        }
+
         static void ShowFailure(IWin32Window owner, Word.Document source, bool toIndex, ConversionFailure error)
         {
             string location = "", context = "Абзац недоступен";
-            byte[] picture = null;
+            byte[] picture = null, paragraphPicture = null;
             try
             {
                 var range = SourceRange(source, toIndex, error.Ordinal);
@@ -80,8 +106,17 @@ namespace IndexWord
                     before.End = range.Start;
                     after.Start = range.End;
                     before.TextRetrievalMode.IncludeFieldCodes = after.TextRetrievalMode.IncludeFieldCodes = false;
-                    context = Regex.Replace((before.Text + "⟦формула⟧" + after.Text).Replace("\x01", "◇"),
+                    string left = before.Text ?? "", right = after.Text ?? "";
+                    context = Regex.Replace((left + "⟦формула⟧" + right).Replace("\x01", "[объект]"),
                         @"[\x07\x13-\x15]", "").Trim();
+                    if (left.Contains("\x01") || right.Contains("\x01"))
+                    {
+                        // Keep inline equations as Word draws them. Omit the large target at a paragraph edge.
+                        var excerpt = String.IsNullOrWhiteSpace(left) ? after :
+                            String.IsNullOrWhiteSpace(right) ? before : paragraph.Duplicate;
+                        if ((excerpt.Text ?? "").EndsWith("\r")) excerpt.End--;
+                        paragraphPicture = excerpt.EnhMetaFileBits as byte[];
+                    }
                     if (number.Length != 0 && context.Trim(' ', '\t', '.', ',', ';') == "⟦формула⟧")
                         context = "";
                 }
@@ -92,6 +127,10 @@ namespace IndexWord
                 StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false, MinimizeBox = false,
                 MaximizeBox = false })
             using (var stream = new MemoryStream(picture ?? new byte[0]))
+            using (var paragraphStream = new MemoryStream(paragraphPicture ?? new byte[0]))
+            using (var formulaImage = LoadPreview(stream))
+            using (var contextImage = LoadPreview(paragraphStream))
+            using (var hint = new ToolTip())
             {
                 dialog.SuspendLayout();
                 bool showContext = context.Length != 0;
@@ -101,15 +140,14 @@ namespace IndexWord
                 var info = new Label { Text = ordinal, ForeColor = SystemColors.GrayText,
                     TextAlign = ContentAlignment.MiddleRight };
                 info.SetBounds(315, 12, 299, 23);
-                var preview = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White };
+                var preview = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.White, Image = formulaImage };
                 preview.SetBounds(16, 44, 598, 134);
                 string diagnostic = error.InnerException.Message;
                 var sign = Regex.Match(diagnostic, @"• Знак \[U\+[0-9A-F]+\] [^\n]*?⟦([^⟧]+)⟧");
                 int inset = 0;
                 if (sign.Success)
                 {
-                    diagnostic = Regex.Replace(diagnostic, @"• Знак \[U\+[0-9A-F]+\] ", "    ");
-                    diagnostic = Regex.Replace(diagnostic, @"\[U\+[0-9A-F]+\]", "?");
+                    diagnostic = Regex.Replace(diagnostic, @"• Знак \[(U\+[0-9A-F]+)\] ", "• $1  ");
                     diagnostic = diagnostic.Replace("В index пока нельзя перенести следующие фрагменты.",
                         diagnostic.IndexOf('⟦') == diagnostic.LastIndexOf('⟦')
                             ? "Не удалось перенести знак MathType в этом фрагменте."
@@ -124,7 +162,7 @@ namespace IndexWord
                         inset = 104;
                     }
                     if (diagnostic.Contains("⟦?⟧"))
-                        diagnostic += "\nВопросительный знак отмечает место, где не удалось прочитать символ.";
+                        diagnostic += "\n⟦?⟧ отмечает неизвестный знак. Нажмите на формулу, чтобы рассмотреть оригинал.";
                 }
                 var detail = new TextBox { ReadOnly = true, Multiline = true, BorderStyle = BorderStyle.None,
                     ScrollBars = ScrollBars.Vertical,
@@ -132,10 +170,19 @@ namespace IndexWord
                 detail.SetBounds(16 + inset, 193, 598 - inset, 62);
                 if (detail.GetPreferredSize(new Size(detail.Width - SystemInformation.VerticalScrollBarWidth, 0)).Height < detail.Height)
                     detail.ScrollBars = ScrollBars.None;
-                var text = new TextBox { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Text = context };
+                Control text;
+                if (contextImage != null)
+                {
+                    var excerpt = new PictureBox { Image = contextImage, BackColor = Color.White,
+                        SizeMode = PictureBoxSizeMode.Zoom };
+                    EnableZoom(excerpt, "Фрагмент документа Word");
+                    hint.SetToolTip(excerpt, "Нажмите, чтобы увеличить фрагмент");
+                    text = excerpt;
+                }
+                else text = new TextBox { ReadOnly = true, Multiline = true, Text = context,
+                    ScrollBars = context.Length < 70 ? ScrollBars.None : ScrollBars.Vertical };
                 text.SetBounds(16, 262, 598, 65);
                 text.Visible = showContext;
-                if (context.Length < 70) text.ScrollBars = ScrollBars.None;
                 var copy = new Button { Text = "Копировать сведения об ошибке" };
                 copy.SetBounds(16, dialog.ClientSize.Height - 44, 263, 30);
                 copy.Click += delegate {
@@ -152,12 +199,14 @@ namespace IndexWord
                 dialog.AutoScaleMode = AutoScaleMode.Dpi;
                 dialog.ResumeLayout(true);
                 dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
-                try { if (picture != null) preview.Image = Image.FromStream(stream); }
-                catch (ArgumentException) { }
-                catch (OutOfMemoryException) { }
                 if (preview.Image == null) preview.Controls.Add(new Label { Dock = DockStyle.Fill,
                     TextAlign = ContentAlignment.MiddleCenter, Text = "Word не вернул изображение формулы" });
-                using (preview.Image) dialog.ShowDialog(owner);
+                else
+                {
+                    EnableZoom(preview, "Исходная формула");
+                    hint.SetToolTip(preview, "Нажмите, чтобы увеличить формулу");
+                }
+                dialog.ShowDialog(owner);
             }
         }
     }

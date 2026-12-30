@@ -34,7 +34,7 @@ struct FormulaData {
 class Formula {
 public:
     static constexpr wchar_t sub = 1, sup = 2, close = 3, separator = 4, alignPoint = 5;
-    static constexpr int maxDepth = 6, maxLength = FormulaData::maxLength, maxUnits = FormulaData::maxUnits;
+    static constexpr int maxDepth = 32, maxLength = FormulaData::maxLength, maxUnits = FormulaData::maxUnits;
     static bool Opens(wchar_t c) { return c == sub || c == sup || Tpl::Reserved(c); }
     static bool Token(wchar_t c) { return c < L' ' || Tpl::Reserved(c); }
     static std::vector<int> Levels(std::wstring_view text);

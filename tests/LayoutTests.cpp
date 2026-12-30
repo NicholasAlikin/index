@@ -43,6 +43,17 @@ int Geometry()
 {
     Fixture fonts;
     {
+        std::wstring nested = L"x";
+        for (int i = 0; i < Formula::maxDepth; ++i)
+            nested = std::wstring(1, Formula::sup) + L"a\n" + nested + Formula::close;
+        Formula deep;
+        deep.Load(nested);
+        const auto back = Mtef::Read(Mtef::Write(deep.Data()).bytes);
+        CHECK(back.error.empty() && back.data.text == nested);
+        FormulaLayout layout(back.data, fonts);
+        CHECK(layout.Stops().size() == nested.size() + 1);
+    }
+    {
         Formula f;
         CHECK(f.Insert(L"a\5x\nbbb\5y\tz"));
         FormulaLayout layout(f.Data(), fonts);

@@ -32,10 +32,15 @@ namespace IndexWord
             readonly BinaryReader output;
             readonly Task<string> error;
 
-            internal Converter(bool toIndex)
+            internal readonly bool Resize;
+
+            internal Converter(bool toIndex, int halfPoints = 0)
             {
                 string editor = Path.Combine(Path.GetDirectoryName(typeof(MathTypeExchange).Assembly.Location), "index.exe");
-                process = Process.Start(new ProcessStartInfo(editor, toIndex ? "-batch-to-index" : "-batch-to-mathtype") {
+                Resize = halfPoints != 0;
+                string command = Resize ? "-batch-size:" + halfPoints.ToString(CultureInfo.InvariantCulture)
+                                        : toIndex ? "-batch-to-index" : "-batch-to-mathtype";
+                process = Process.Start(new ProcessStartInfo(editor, command) {
                     CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true,
                     RedirectStandardOutput = true, RedirectStandardError = true, StandardErrorEncoding = Encoding.Unicode
                 });
@@ -216,8 +221,8 @@ namespace IndexWord
         {
             // Without the MathType server Word may report an empty ProgID.
             // The converter also checks the actual class in the OLE storage.
-            if (!Is(shape, toIndex ? MathType : Index) &&
-                !(toIndex && shape.Type == Word.WdInlineShapeType.wdInlineShapeEmbeddedOLEObject &&
+            if (!Is(shape, toIndex && !converter.Resize ? MathType : Index) &&
+                !(toIndex && !converter.Resize && shape.Type == Word.WdInlineShapeType.wdInlineShapeEmbeddedOLEObject &&
                   String.IsNullOrEmpty(shape.OLEFormat.ProgID)))
                 throw new InvalidOperationException(toIndex ? "Выделите встроенную формулу MathType." : "Выделите формулу index.");
             var range = shape.Range;

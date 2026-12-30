@@ -158,7 +158,8 @@ public static class IndexSmoke {
         Key(edit,9);
         Type(edit,"n");
         Key(edit,9);
-        if (Read(edit) != (fences ? WithFences : Templates)) throw new Exception("Incorrect template fields.");
+        string actual = Read(edit);
+        if (actual != (fences ? WithFences : Templates)) throw new Exception("Incorrect template fields: " + actual);
     }
     public static void ComparisonSample(IntPtr edit) {
         TemplateSample(edit);

@@ -269,7 +269,7 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
     wchar_t previous = 0;
     double column = x, italicCorrection = 0, advanceEnd = x;
     int previousStart = 0;
-    Bounds other{};
+    Bounds other{}, base{};
     for (;;) {
         stops_[at] = {x, 0, level, field};
         stops_[at].em = at > first && letters_[at - 1].face ? letters_[at - 1].em : em;
@@ -286,6 +286,7 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
             return bounds;
         }
         if (text[at] == L'\t' || text[at] == Formula::alignPoint) {
+            base = {};
             if (text[at] == L'\t') {
                 const double left = stops_[first].x, step = 2 * em;
                 x = left + (std::floor((x-left)/step) + 1) * step;
@@ -306,6 +307,7 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
             const auto box = text[at] == Tpl::matrix ? MeasureMatrix(fonts, data, level, at, x)
                                                      : MeasureTemplate(fonts, data, level, at, x);
             objects_.push_back({start, at, {0, box.top, x - stops_[start].x, box.bottom}});
+            base = box;
             bounds.top = (std::min)(bounds.top, box.top);
             bounds.bottom = (std::max)(bounds.bottom, box.bottom);
             previous = 0;
@@ -331,6 +333,11 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
             const int child = at;
             const auto box = Measure(fonts, data, level + 1, at, right);
             double dy = ScriptOffset(profile, em, upper, box);
+            // Both members of a pair attach to the same nucleus. At a tall
+            // fence the upper baseline is about a quarter em inside its top,
+            // the lower one just below its foot (MathType 7).
+            if (upper && base.top < -.8 * em) dy = std::min(dy, base.top + em / 4);
+            if (!upper && base.bottom > .3 * em) dy = std::max(dy, base.bottom + em / 12);
             if (paired) {
                 const double between = ScriptGap(profile, em);
                 if (upper) dy = (std::min)(dy, other.top - between - box.bottom);
@@ -349,7 +356,10 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
             bounds.bottom = (std::max)(bounds.bottom, other.bottom);
             x = (std::max)(x, right + gap);
             previous = paired ? 0 : kind;
-            if (paired || (at < end && text[at] == kind)) italicCorrection = 0;
+            if (paired || (at < end && text[at] == kind)) {
+                base = {};
+                italicCorrection = 0;
+            }
             continue;
         }
         previous = 0;
@@ -380,6 +390,7 @@ FormulaLayout::Bounds FormulaLayout::MeasureLine(FontSource& fonts, const Formul
             inkEnd = std::max(inkEnd, positions.back() + ink.right);
             bounds.top = std::min(bounds.top, ink.top);
             bounds.bottom = std::max(bounds.bottom, ink.bottom);
+            base = {ink.top, ink.bottom};
             positions.push_back(positions.back() + glyphs.advances[i]);
         }
         if (start == first) stops_[start].em = letter.em;

@@ -535,10 +535,11 @@ int wmain(int argc, wchar_t** argv)
     f.Move(0);
     f.Move(5, true);
     CHECK(f.MoveSelection(7) && f.Text() == L"\002x\ue118a\004b\003\003" && f.Data().Valid());
-    f.Load(L"\002a\003\002\002\002\002\002\002x\003\003\003\003\003\003");
+    f.Load(L"\002a\003" + std::wstring(Formula::maxDepth, Formula::sup) + L"x" +
+           std::wstring(Formula::maxDepth, Formula::close));
     f.Move(0);
     f.Move(3, true);
-    CHECK(!f.MoveSelection(9) && !f.CanUndo());
+    CHECK(!f.MoveSelection(3 + Formula::maxDepth) && !f.CanUndo());
     f.Load(L"a𝑥b");
     f.Move(1);
     f.Move(0, true);

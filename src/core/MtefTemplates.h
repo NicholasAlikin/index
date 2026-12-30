@@ -18,6 +18,10 @@ inline Template Describe(wchar_t c)
     if (const int f = FenceIndex(c); f >= 0) {
         const auto l = left[f], r = right[f];
         constexpr std::wstring_view pairs = L"⟨({[|‖⌊⌈⟦", mates = L"⟩)}]|‖⌋⌉⟧";
+        // MathType draws each side of an absolute value with its own MTCode.
+        if (l == L'|' && r == L'|') return {4,3,L"\uec07\uec08"};
+        if (l == L'|' && r == L' ') return {4,1,L"\uec07"};
+        if (l == L' ' && r == L'|') return {4,2,L"\uec08"};
         const auto i = l == L' ' ? mates.find(r) : pairs.find(l);
         if (i != pairs.npos && (r == L' ' || r == mates[i]))
             return {int(i), (l != L' ') + 2 * (r != L' '),

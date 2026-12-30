@@ -212,14 +212,6 @@ bool FormulaDoc::Copy(FormulaData data, const std::wstring& latex)
         // For LaTeX, external applications should paste text, even in Word.
         if (latex.empty()) {
             const auto mt = Mtef::Write(data);
-            if (!mt.error.empty()) {
-                const auto message = mt.error + L"\n\nСкопировать только для index, Word и текстовых приложений?";
-                if (GetFirstFrame()->MessageBox(message.c_str(),L"index — MathType",
-                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
-                    busy_ = false;
-                    return false;
-                }
-            }
             Snapshot snapshot(saved_, data);
             GetEmbeddedItem()->GetClipboardData(source.get(), FALSE);
             CacheMathType(*source,mt.bytes);

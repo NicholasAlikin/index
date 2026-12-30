@@ -34,6 +34,7 @@ namespace IndexWord
         Office.IRibbonUI ribbon;
         WordShortcuts shortcuts;
         MarkerDisplay markers;
+        FormulaSizes sizes;
         ReferencePicker picker;
         TagPopup tagPopup;
         bool useTags;
@@ -43,6 +44,7 @@ namespace IndexWord
             app = (Word.Application)application;
             shortcuts = new WordShortcuts(app, Execute);
             markers = new MarkerDisplay(app);
+            sizes = new FormulaSizes(app);
             app.WindowActivate += Activated;
             app.WindowBeforeRightClick += RightClick;
             app.DocumentBeforeClose += Closing;
@@ -56,6 +58,7 @@ namespace IndexWord
             Dialogs.CloseFormat();
             shortcuts.Dispose();
             markers.Dispose();
+            sizes.Dispose();
             shortcuts = null;
             ribbon = null;
             try

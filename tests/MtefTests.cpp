@@ -1,5 +1,6 @@
 #include "core/Mtef.h"
 #include "core/Latex.h"
+#include <algorithm>
 #include <iostream>
 
 #define CHECK(expr) do { if (!(expr)) { std::cerr << "MTEF " << __LINE__ << ": " #expr "\n"; return 1; } } while (0)
@@ -7,6 +8,19 @@
 int MtefTests()
 {
     using namespace Mtef;
+    // Each superscript has a null lower slot and a nonempty upper slot.
+    Bytes deep{5,1,0,7,9,0,0,10,1,0};
+    for (int i = 0; i <= Formula::maxDepth; ++i)
+        deep.insert(deep.end(), {3,0,28,0,0,1,1,1,0});
+    deep.insert(deep.end(), {2,0,131,'x',0});
+    deep.resize(deep.size() + 2 * (Formula::maxDepth + 1) + 2);
+    CHECK(Read(deep).error.find(L"Вложенность полей") != std::wstring::npos);
+    // Reading the selector alone masks broken delimiter glyphs on round trip.
+    Formula bars;
+    bars.Wrap(Tpl::fence + 4, FenceAlign::Symmetric);
+    const auto encoded = Write(bars.Data());
+    const Bytes sides{2,0,150,7,0xec,2,0,150,8,0xec};
+    CHECK(std::ranges::search(encoded.bytes, sides).begin() != encoded.bytes.end());
     for (double points : {12.0, 12.5, 14.0}) {
         auto formula = Latex::Parse(L"x^2").data;
         formula.profile.sizes[0] = {points, Unit::Pt};
@@ -15,7 +29,8 @@ int MtefTests()
     }
     for (auto sample : {LR"(x=\frac{a+b}{c^2})",LR"(\sum_{i=1}^{n}{x_i})",
                         LR"(\int_0^1{\sqrt[3]{x}})",LR"(\left(\alpha+\beta\right))",
-                        LR"(\begin{matrix}x&y\\1&2\end{matrix})", LR"(a+b\\c+d)"}) {
+                        LR"(\begin{matrix}x&y\\1&2\end{matrix})", LR"(a+b\\c+d)",
+                        LR"(\begin{matrix}a&\int{\int{\left(\frac{x_0^{\left(j\right)}}{s^2}\right)}}\end{matrix})"}) {
         const auto f = Latex::Parse(sample);
         CHECK(f.error.message.empty());
         const auto exported = Write(f.data);

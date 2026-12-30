@@ -132,6 +132,12 @@ public:
         CString arg(m_lpCmdLine);
         arg.Trim().MakeLower();
         if (!arg.IsEmpty() && arg[0] == L'/') arg.SetAt(0, L'-');
+        if (arg.Left(12) == L"-batch-size:") {
+            const int size = _wtoi(arg.Mid(12));
+            status_ = size > 0 && size <= 288 && AfxOleInit()
+                ? Exchange::Convert(true, true, size) : ERROR_INVALID_PARAMETER;
+            return FALSE;
+        }
         if (arg == L"-to-index" || arg == L"-to-mathtype" || arg == L"-batch-to-index" || arg == L"-batch-to-mathtype") {
             status_ = AfxOleInit() ? Exchange::Convert(arg.Right(6) == L"-index", arg.Left(7) == L"-batch-") : ERROR_DLL_INIT_FAILED;
             return FALSE;
