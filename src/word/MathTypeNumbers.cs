@@ -23,7 +23,7 @@ namespace IndexWord
         static InvalidOperationException Unsupported()
         {
             return new InvalidOperationException("Для MathType выберите единый формат (1), [1] или 1 " +
-                "без глав, разделов, сбросов счетчика и заблокированных полей.");
+                "без глав, параграфов, сбросов счетчика и заблокированных полей.");
         }
 
         static string Instructions(Word.Field field)
@@ -114,8 +114,7 @@ namespace IndexWord
 
         static InvalidOperationException InvalidImport()
         {
-            return new InvalidOperationException("Для переноса в index нужны сквозные номера MathType одного вида " +
-                "с номером формулы или с главой, разделом и номером через точку. Проверьте блокировки и ссылки.");
+            return new InvalidOperationException("Не удалось перенести нумерацию MathType. Проверьте формат номеров, блокировки и ссылки.");
         }
 
         // Word exposes the nested SEQ and REF fields separately as well.
@@ -139,7 +138,17 @@ namespace IndexWord
             internal readonly List<KeyValuePair<T, string>> links = new List<KeyValuePair<T, string>>();
             internal string pattern;
 
-            internal bool Add(T field, string code)
+            internal readonly Dictionary<T, BreakSpec> boundaries = new Dictionary<T, BreakSpec>();
+            internal readonly Dictionary<T, Numbers.Code> custom = new Dictionary<T, Numbers.Code>();
+
+            static int CounterValue(Match marker, string name)
+            {
+                if (!marker.Groups[name].Success) return -1;
+                var value = marker.Groups[name + "Value"];
+                return value.Success ? Int32.Parse(value.Value) : 0;
+            }
+
+            internal bool Add(T field, string code, string raw)
             {
                 // An empty navigation button has no displayed REF to replace.
                 if (Regex.IsMatch(code, @"^GOTOBUTTONZEqnNum\d+$", Options)) return true;
@@ -149,23 +158,42 @@ namespace IndexWord
                     links.Add(new KeyValuePair<T, string>(field, link.Groups[1].Value));
                     return true;
                 }
-                if (Regex.IsMatch(code, @"^MACROBUTTONMTEditEquationSection2[^{]*\{SEQMTEqn\\r\\h\}\{SEQMTSec\\r1\\h\}\{SEQMTChap\\r1\\h\}$", Options))
+                var marker = Regex.Match(code, @"^MACROBUTTONMTEditEquationSection2[^{]*\{SEQMTEqn\\r\\h\}" +
+                    @"(?<section>\{SEQMTSec(?:\\r(?<sectionValue>[1-9][0-9]{0,5}))?\\h\})?" +
+                    @"(?<chapter>\{SEQMTChap(?:\\r(?<chapterValue>[1-9][0-9]{0,5}))?\\h\})?$", Options);
+                if (marker.Success)
                 {
-                    if (numbers.Count != 0) return false;
+                    var spec = new BreakSpec {
+                        Section = CounterValue(marker, "section"),
+                        Chapter = CounterValue(marker, "chapter"), Start = 1
+                    };
+                    // Repeated initial 1.1 markers are implicit in index.
+                    if (numbers.Count != 0 || boundaries.Count != 0 || spec.Section != 1 || spec.Chapter != 1)
+                        boundaries.Add(field, spec);
                     markers.Add(field);
                     return true;
                 }
                 if (Regex.IsMatch(code, @"^MACROBUTTONMTEditEquationSection", Options)) return false;
                 var match = Regex.Match(code, @"^MACROBUTTONMTPlaceRef\{SEQMTEqn\\h\}([(\[]?)" +
-                    @"(?<prefix>\{SEQMTChap\\c(?:\\\*Arabic)?\}\.\{SEQMTSec\\c(?:\\\*Arabic)?\}\.)?" +
+                    @"(?<chapter>\{SEQMTChap\\c(?:\\\*Arabic)?\}\.)?(?<section>\{SEQMTSec\\c(?:\\\*Arabic)?\}\.)?" +
+                    @"(?<heading>\{STYLEREF""[^""{}]+""\\n\}\.)?" +
                     @"\{SEQMTEqn\\c(?:\\\*Arabic)?\}([)\]]?)$", Options);
                 string brackets = match.Groups[1].Value + match.Groups[2].Value;
-                bool prefix = match.Groups["prefix"].Success;
-                string format = match.Groups[1].Value + (prefix ? "{c}.{s}.{n}" : "{n}") + match.Groups[2].Value;
+                string prefix = (match.Groups["chapter"].Success ? "{c}." : "") +
+                                (match.Groups["section"].Success ? "{s}." : "");
+                string format = match.Groups[1].Value + prefix + "{n}" + match.Groups[2].Value;
                 if (!match.Success || (brackets != "()" && brackets != "[]" && brackets != "") ||
-                    (prefix && markers.Count == 0) ||
-                    (pattern != null && pattern != format)) throw InvalidImport();
-                pattern = format;
+                    (prefix.Length != 0 && markers.Count == 0)) throw InvalidImport();
+                if (match.Groups["heading"].Success)
+                {
+                    // Keep the original style name including spaces. Only the marker resets the counter.
+                    var style = Regex.Match(raw, @"\x13\s*STYLEREF\s+""([^""{}\\\p{Cc}◊]+)""\s*\\n\b", Options);
+                    if (!style.Success || prefix.Length != 0) return false;
+                    string local = match.Groups[1].Value + "{ref:" + style.Groups[1].Value + "}.{n}" + match.Groups[2].Value;
+                    custom.Add(field, Numbers.Number(local));
+                }
+                else if (pattern != null && pattern != format) custom.Add(field, Numbers.Number(format));
+                if (pattern == null) pattern = format;
                 numbers.Add(field);
                 return true;
             }
@@ -196,7 +224,8 @@ namespace IndexWord
                 }
                 if (field.Type != Word.WdFieldType.wdFieldMacroButton &&
                     field.Type != Word.WdFieldType.wdFieldGoToButton) continue;
-                string code = Normalise(Instructions(field));
+                string raw = Instructions(field);
+                string code = Normalise(raw);
                 if (!IsButton(code)) continue;
                 if (field.Locked) throw InvalidImport();
                 foreach (Word.Field child in field.Code.Fields)
@@ -204,7 +233,7 @@ namespace IndexWord
                     if (child.Locked) throw InvalidImport();
                     nested.Add(child.Code.Start);
                 }
-                if (!plan.Add(field, code)) return false;
+                if (!plan.Add(field, code, raw)) return false;
             }
             var markers = plan.markers;
             var numbers = plan.numbers;
@@ -212,10 +241,17 @@ namespace IndexWord
             string pattern = plan.pattern;
             if (markers.Count == 0 && numbers.Count == 0 && links.Count == 0) return true;
             if (mixed) throw InvalidImport();
-            if (progress != null) progress("Замена полей раздела MathType");
-            for (int i = markers.Count - 1; i >= 0; --i) markers[i].Delete();
+            if (progress != null) progress("Замена полей параграфа MathType");
+            for (int i = markers.Count - 1; i >= 0; --i)
+            {
+                BreakSpec boundary;
+                if (plan.boundaries.TryGetValue(markers[i], out boundary))
+                    Numbers.Boundary(boundary, pattern ?? "").Add(ButtonRange(markers[i]));
+                else markers[i].Delete();
+            }
             if (progress != null) progress("Установка формата номеров");
             if (pattern != null) Numbers.Format(doc.Content, pattern, 0);
+            var defaultNumber = Numbers.Number(pattern ?? Numbers.Pattern(doc));
             int ordinal = 0;
             foreach (var field in numbers)
             {
@@ -225,7 +261,8 @@ namespace IndexWord
                 foreach (Word.Bookmark bookmark in range.Bookmarks)
                     if (Regex.IsMatch(bookmark.Name, @"^(ZEqnNum\d+|IndexEqF?[0-9a-f]{32})$", Options))
                         bookmarks.Add(bookmark.Name);
-                var number = Numbers.Insert(range);
+                Numbers.Code template;
+                var number = plan.custom.TryGetValue(field, out template) ? template.Add(range) : defaultNumber.Add(range);
                 foreach (string name in bookmarks) doc.Bookmarks.Add(name, Numbers.Whole(number));
                 foreach (string name in bookmarks)
                     if (name.StartsWith("ZEqnNum", StringComparison.OrdinalIgnoreCase))

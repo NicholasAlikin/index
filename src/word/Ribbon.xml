@@ -18,14 +18,13 @@
                   supertip="Добавить в текст следующий номер формулы без вставки объекта." />
           <button id="reference" label="Вставить ссылку…" getImage="Icon" onAction="Run"
                   supertip="Дважды щелкните номер в документе или найдите формулу в списке. Ссылка появится в исходной позиции." />
-          <menu id="breaks" label="Главы и разделы" getImage="Icon" itemSize="normal">
-            <button id="chapter" label="Следующая глава" getImage="Icon" onAction="Run"
-                    supertip="Перейти к новой главе index. Начать разделы и формулы с 1." />
-            <button id="section" label="Следующий раздел" getImage="Icon" onAction="Run"
-                    supertip="Перейти к новому разделу index. Начать формулы с 1." />
-            <menuSeparator id="IndexSeparator"/>
-            <button id="custom" label="Задать начало нумерации…" getImage="Icon" onAction="Run" />
-            <button id="modify" label="Изменить предыдущую метку…" getImage="Icon" onAction="Run" />
+          <menu id="breaks" label="Разделы нумерации" getImage="Icon" itemSize="normal">
+            <button id="section" label="Новый раздел" getImage="Icon" onAction="Run"
+                    supertip="Начать раздел с копией настроек предыдущего раздела." />
+            <button id="mergeSection" label="Удалить раздел выше" getImage="Icon" onAction="Run"
+                    supertip="Удалить ближайшую границу выше курсора и продолжить предыдущую нумерацию." />
+            <button id="mergeAllSections" label="Удалить все разделы" getImage="Icon" onAction="Run"
+                    supertip="Сохранить первый раздел и продолжить его нумерацию до конца документа. Текст и формулы останутся на месте." />
           </menu>
           <button id="format" label="Формат номеров…" getImage="Icon" onAction="Run"
                   supertip="Выбрать вид номера, заголовок Word, разделитель и префикс приложения." />

@@ -5,7 +5,7 @@ using Word = Microsoft.Office.Interop.Word;
 
 namespace IndexWord
 {
-    internal static class Numbers
+    internal static partial class Numbers
     {
         const string Variable = "IndexEquationPattern";
         const string Equation = "IndexEquation";
@@ -13,25 +13,26 @@ namespace IndexWord
         const string Section = "IndexSection";
         const string Bookmark = "IndexEq";
         const char Slot = '\u25CA';
-        static readonly Regex Token = new Regex(@"\{([csn](?::[IiAa])?|h[1-9]|style:[^{}""\\\p{Cc}◊]+)\}");
+        internal static readonly Regex Token = new Regex(@"\{([csn](?::[IiAa])?|h[1-9]|(?:style|ref):[^{}""\\\p{Cc}◊]+)\}|\\([{}""\\◊])");
         static readonly Regex StyleToken = new Regex(@"\{style:([^}]+)\}");
         const RegexOptions FieldOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         // Require an actual nested field start, never just the words "SEQ IndexEquation".
         static readonly Regex NumberCode = new Regex(@"\x13\s*SEQ\s+(""IndexEqS[0-9a-f]{8}\x13|IndexEquation\b(?!\s+\\r\b))", FieldOptions);
-        static readonly Regex OtherField = new Regex(@"\x13(?!\s*(?:SEQ\b|STYLEREF\b|=))", FieldOptions);
+        static readonly Regex OtherField = new Regex(@"\x13(?!\s*(?:IF\s+0\s*=\s*1\s+""IndexRule:|SEQ\b|STYLEREF\b|=|QUOTE\s+""◊""))", FieldOptions);
         static readonly Regex ResetCode = new Regex(@"\x13\s*SEQ\s+(IndexChapter|IndexSection|IndexEquation)\s+(?:\\r\s+(\d+)\s+)?\\h\b", FieldOptions);
         static readonly Regex ReferenceCode = new Regex(@"^\s*REF\s+(IndexEqF?[0-9a-f]{32})\b", FieldOptions);
 
         internal static bool Valid(string pattern)
         {
-            if (String.IsNullOrEmpty(pattern) || pattern.Length > 100) return false;
+            if (String.IsNullOrEmpty(pattern) || pattern.Length > 512) return false;
             var seen = new HashSet<char>();
             foreach (Match token in Token.Matches(pattern))
             {
                 string key = token.Groups[1].Value;
-                if (!seen.Add(key.StartsWith("style:", StringComparison.Ordinal) ? 'h' : key[0])) return false;
+                if (key.Length == 0) continue;
+                if (!seen.Add(key.Length > 3 ? 'h' : key[0])) return false;
             }
-            if (!seen.Contains('n') || (seen.Contains('h') && (seen.Contains('c') || seen.Contains('s'))))
+            if (seen.Count == 0 || (seen.Contains('h') && (seen.Contains('c') || seen.Contains('s'))))
                 return false;
             foreach (char ch in Token.Replace(pattern, ""))
                 if (Char.IsControl(ch) || ch == Slot || "{}\"\\".IndexOf(ch) >= 0) return false;
@@ -132,7 +133,15 @@ namespace IndexWord
             string style = StyleToken.Match(pattern).Groups[1].Value;
             string quoted = Token.Replace(pattern, delegate(Match match) {
                 string key = match.Groups[1].Value;
-                if (key.StartsWith("style:", StringComparison.Ordinal)) fields.Add(StyleNumber(style));
+                if (key.Length == 0)
+                {
+                    string literal = match.Groups[2].Value;
+                    if (literal != "◊") return literal == "\\" || literal == "\"" ? match.Value : literal;
+                    fields.Add(new Code("QUOTE \"◊\""));
+                }
+                else if (key.StartsWith("ref:", StringComparison.Ordinal))
+                    fields.Add(new Code("STYLEREF \"" + key.Substring(4) + "\" \\n"));
+                else if (key.StartsWith("style:", StringComparison.Ordinal)) fields.Add(StyleNumber(style));
                 else switch (key[0])
                 {
                     case 'n':
@@ -152,10 +161,16 @@ namespace IndexWord
                 }
                 return Slot.ToString();
             });
+            // A prefix-only number still occupies its place in the sequence.
+            if (!fields.Exists(f => f.Text.StartsWith("SEQ ", StringComparison.Ordinal)))
+            {
+                fields.Add(new Code(@"SEQ IndexEquation \n \h"));
+                quoted += Slot;
+            }
             return new Code("QUOTE \"" + quoted + "\"", fields.ToArray());
         }
 
-        static Code Boundary(BreakSpec spec, string pattern)
+        internal static Code Boundary(BreakSpec spec, string pattern, bool? custom = null, bool first = false)
         {
             var fields = new List<Code>();
             Action<string, int> reset = delegate(string name, int value) {
@@ -171,6 +186,13 @@ namespace IndexWord
                 if (style.Length != 0)
                     fields.Add(StyleCounter(style, @" \r " + (spec.Start - 1) + @" \h"));
             }
+            // Keep an empty result even when every counter continues.
+            if (custom.HasValue)
+            {
+                string data = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(pattern));
+                fields.Add(new Code("IF 0 = 1 \"IndexRule:" + (first ? "F" : "S") +
+                    (custom.Value ? "C" : "P") + ":" + data + "\" \"\""));
+            }
             if (fields.Count == 0) throw new ArgumentException("Не задано начало нумерации.");
             return new Code("QUOTE \"" + new string(Slot, fields.Count) + "\"", fields.ToArray());
         }
@@ -184,7 +206,11 @@ namespace IndexWord
 
         internal static Word.Field Insert(Word.Range point)
         {
-            return Number(Pattern(point.Document)).Add(point);
+            var marker = PreviousBreak(point);
+            string pattern = marker == null ? null : StoredPattern(Instructions(marker));
+            if (marker != null && point.Start <= marker.Result.End)
+                point.SetRange(marker.Result.End + 1, marker.Result.End + 1);
+            return Number(pattern ?? Pattern(point.Document)).Add(point);
         }
 
         internal static bool IsNumber(Word.Field field)
@@ -279,7 +305,7 @@ namespace IndexWord
                 if (type == Word.WdFieldType.wdFieldQuote && !f.Locked)
                 {
                     string text = Instructions(f);
-                    bool reset = ResetCode.IsMatch(text);
+                    bool reset = IsBoundary(text);
                     if (!reset && !NumberCode.IsMatch(text)) continue;
                     bool replace = !reset && (scope == 1 || (scope == 2 && f.Code.Start - 1 < end && f.Result.End + 1 > start));
                     numbers.Add(new KeyValuePair<Word.Field, bool>(f, replace));
@@ -349,10 +375,10 @@ namespace IndexWord
         internal static Word.Field PreviousBreak(Word.Range point)
         {
             Word.Field last = null;
-            foreach (Word.Field f in point.Document.Fields)
+            foreach (Word.Field f in Candidates(point.Document))
             {
                 if (f.Code.Start - 1 > point.Start) break;
-                if (f.Type == Word.WdFieldType.wdFieldQuote && ResetCode.IsMatch(Instructions(f))) last = f;
+                if (f.Type == Word.WdFieldType.wdFieldQuote && IsBoundary(Instructions(f))) last = f;
             }
             return last;
         }
@@ -376,16 +402,16 @@ namespace IndexWord
         internal static void SetBreak(Word.Range point, Word.Field previous, BreakSpec spec)
         {
             Word.Document doc = point.Document;
-            Code code = Boundary(spec, Pattern(doc));
             if (previous != null)
             {
                 if (previous.Locked) throw new InvalidOperationException("Поле начала нумерации заблокировано.");
-                code.Replace(previous);
+                if (spec.Empty) previous.Delete();
+                else Boundary(spec, Pattern(doc)).Replace(previous);
             }
             else
             {
                 point.Collapse(Word.WdCollapseDirection.wdCollapseStart);
-                Word.Range caret = Whole(code.Add(point));
+                Word.Range caret = Whole(Boundary(spec, Pattern(doc)).Add(point));
                 caret.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
                 caret.Select();
             }

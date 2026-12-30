@@ -192,7 +192,8 @@ namespace IndexWord
                             break;
                         }
                         button.Last = (XmlElement)element.ParentNode;
-                        if (!button.Check() || !plan.Add(button, code)) return null;
+                        if (!button.Check() || !plan.Add(button, code, instructions) ||
+                            plan.boundaries.Count != 0 || plan.custom.Count != 0) return null;
                         break;
                     default: return null;
                 }

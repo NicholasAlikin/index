@@ -114,8 +114,8 @@ namespace IndexWord
             Check(WordShortcuts.Command(true, true, true) == null &&
                   WordShortcuts.Command(false, false, false) == null &&
                   WordShortcuts.Command(true, false, false) == null, "Unexpected Q shortcut");
-            foreach (string invalid in new[] { "", "{n}{n}", "{c}", "{h1}.{c}.{n}", "{h2}.{h3}.{n}",
-                "{z}.{n}", "{n}\\h", "{n}\"", "{style:x\\y}.{n}", "{n}\r", new string('x', 99) + "{n}" })
+            foreach (string invalid in new[] { "", "{n}{n}", "abc", "{h1}.{c}.{n}", "{h2}.{h3}.{n}",
+                "{z}.{n}", "{n}\\h", "{n}\"", "{style:x\\y}.{n}", "{n}\r", new string('x', 512) + "{n}" })
                 Check(!Fields.Valid(invalid), "Invalid pattern accepted: " + invalid);
 
             var app = (Word.Application)application;
@@ -123,9 +123,9 @@ namespace IndexWord
             Fields.Format(End(doc), "({c}.{s}.{n})", 0);
             Run(app, "number");
             Run(app, "number");
-            Run(app, "section");
+            Fields.SetBreak(End(doc), null, new BreakSpec { Chapter = -1, Section = 0, Start = 1 });
             Run(app, "number");
-            Run(app, "chapter");
+            Fields.SetBreak(End(doc), null, new BreakSpec { Chapter = 0, Section = 1, Start = 1 });
             Run(app, "number");
             Expect(doc, "(1.1.1) (1.1.2) (1.2.1) (2.1.1)");
             Word.Field last = Fields.PreviousBreak(End(doc));
@@ -167,9 +167,100 @@ namespace IndexWord
             Check(quote.Result.Text == "Пример SEQ IndexEquation", "Changed a foreign QUOTE");
             Check(forward.Result.Text == "(2)", "REF before target: " + forward.Result.Text);
             doc.Content.Delete();
+            Sections(doc);
+            doc.Content.Delete();
+            ImportSections(doc);
+            doc.Content.Delete();
+            FormatPatterns(doc);
+            doc.Content.Delete();
             ManyFields(doc);
             doc.Content.Delete();
             Headings(app);
+        }
+
+        static void FormatPatterns(Word.Document doc)
+        {
+            string special = " \"\\{n}◊ ";
+            foreach (string pattern in new[] { "({c:I}.{s:a}.{n:A})", "{s}{n}", "{c}", @"\{{s}  {n}\}",
+                "{s}" + Fields.Escape(special) + "{n}", "{c}" + new string('-', 50) + "{s}" + new string('-', 50) + "{n}" })
+            {
+                Fields.Format(End(doc), pattern, 0);
+                var field = Fields.Insert(End(doc));
+                Check(Fields.ReadPattern(field) == pattern, "Template round trip: " + Fields.ReadPattern(field));
+                Check(Fields.At(field.Result) != null, "Missing number " + pattern);
+                if (pattern == "{c}") Check(field.Result.Text == "1", "Hidden ordinal");
+                if (pattern.Contains("◊")) Check(field.Result.Text == "1" + special + "5", field.Result.Text);
+                End(doc).InsertParagraphAfter();
+            }
+            Fields.Reference(End(doc), Fields.List(doc)[0]);
+            Check(Fields.At(doc.Fields[doc.Fields.Count].Result) == null, "REF mistaken for a number");
+        }
+
+        static void Sections(Word.Document doc)
+        {
+            var keep = new BreakSpec { Chapter = -1, Section = -1 };
+            Fields.Insert(End(doc));
+            Fields.ApplyRule(End(doc), "({c:a}.{s}.{n})", false,
+                new BreakSpec { Chapter = 2, Section = 3, Start = 4 }, false);
+            Expect(doc, "(b.3.4)");
+            End(doc).InsertParagraphAfter();
+            Fields.Split(End(doc));
+            Fields.ApplyRule(doc.Range(0, 0), "[{n}]", false, keep, false);
+            Fields.Insert(End(doc));
+            Expect(doc, "[1] (b.3.4)");
+            Fields.Reference(End(doc), Fields.List(doc).Last());
+            Fields.ApplyRule(End(doc), "{c}.{n}", true, keep, false);
+            var rows = Fields.Boundaries(doc, true);
+            Check(rows.Count == 2 && rows[1].Custom && rows[1].Chapter == null &&
+                rows[1].Pattern == "{c}.{n}" && rows[1].Label == "Раздел 2", "Custom section");
+            Expect(doc, "[1] 1.2");
+            Fields.Split(End(doc));
+            Fields.Insert(End(doc));
+            Fields.ApplyRule(End(doc), "{s:A}-{n}", false,
+                new BreakSpec { Chapter = -1, Section = 0, Start = 5 }, false);
+            Expect(doc, "[1] 1.2 B-5");
+            Run(doc.Application, "mergeAllSections");
+            Expect(doc, "[1] [2] [3]");
+            Check(Fields.Boundaries(doc, true).Single().Pattern == "[{n}]", "First section lost");
+            Check(doc.Fields.Cast<Word.Field>().Single(f => f.Type == Word.WdFieldType.wdFieldRef).Result.Text == "[2]",
+                "REF after merging all sections");
+            doc.Undo();
+            Check(Fields.Boundaries(doc, true).Count == 3, "Undo did not restore all sections");
+            Expect(doc, "[1] 1.2 B-5");
+            Fields.Merge(Fields.Whole(Fields.List(doc)[1]));
+            Expect(doc, "[1] [2] B-5");
+            Check(doc.Fields.Cast<Word.Field>().Single(f => f.Type == Word.WdFieldType.wdFieldRef).Result.Text == "[2]",
+                "REF after merging sections");
+            Fields.ApplyRule(End(doc), "({n})", false, keep, true);
+            Fields.Insert(End(doc));
+            Check(doc.Fields.Update() == 0, "F9 with continuing sections");
+            Expect(doc, "(1) (2) (3) (4)");
+            Check(Fields.Boundaries(doc, true).Count == 2, "All-document format removed a section");
+        }
+
+        static void ImportSections(Word.Document doc)
+        {
+            var number = new Fields.Code("MACROBUTTON MTPlaceRef ◊(◊.◊)",
+                new Fields.Code(@"SEQ MTEqn \h"), new Fields.Code(@"SEQ MTSec \c"),
+                new Fields.Code(@"SEQ MTEqn \c"));
+            foreach (string section in new[] { @"SEQ MTSec \r 3 \h", @"SEQ MTSec \h" })
+            {
+                new Fields.Code("MACROBUTTON MTEditEquationSection2 Equation Section ◊◊",
+                    new Fields.Code(@"SEQ MTEqn \r \h"), new Fields.Code(section)).Add(End(doc));
+                number.Add(End(doc));
+                End(doc).InsertParagraphAfter();
+                number.Add(End(doc));
+                End(doc).InsertParagraphAfter();
+            }
+            Check(MathTypeNumbers.Import(doc), "Import of MathType sections failed");
+            Expect(doc, "(3.1) (3.2) (4.1) (4.2)");
+            var rows = Fields.Boundaries(doc, true);
+            Check(rows.Count == 2 && rows[0].Chapter == null && rows[0].Section == 3 &&
+                rows[1].Section == 4 && rows[1].Heading == "", "Only visible counters belong in the table");
+            Fields.Reference(End(doc), Fields.List(doc).Last());
+            Fields.SetBreak(End(doc), Fields.PreviousBreak(End(doc)), new BreakSpec { Chapter = -1, Section = -1 });
+            Expect(doc, "(3.1) (3.2) (3.3) (3.4)");
+            Check(doc.Fields[doc.Fields.Count].Result.Text == "(3.4)", "REF after removing section");
         }
 
         static void ManyFields(Word.Document doc)
@@ -235,6 +326,9 @@ namespace IndexWord
             number();
             Check(doc.Fields.Update() == 0, "F9 in numbered headings");
             Expect(doc, "(1.1) (1.2) (2.1) (2.1.1) (2.1.2) (2.2.1)");
+            Check(Fields.ReadPattern(Fields.List(doc).First()) == "({h1}.{n})", "Heading template");
+            Check(Fields.ReadPattern(Fields.List(doc).Last()) == "({style:Мой раздел}.{n})", "Style template");
+            Check(Fields.FirstHeading(doc, custom.NameLocal) == "2.1", "Numbered style preview");
             Check(!Tags.Enabled(doc), "Tag mode should start off");
             Tags.Enable(doc, true);
             var target = Fields.List(doc).Last();
@@ -266,6 +360,9 @@ namespace IndexWord
             Check(marker.Chapter == 4 && marker.Section == 6 && marker.Start == 3, "Lost the marker");
             Fields.Insert(End(doc));
             Check(doc.Fields.Update() == 0, "F9 after reopen");
+            var row = Fields.Boundaries(doc, true).Last();
+            Check(row.Chapter == null && row.Section == null && row.Heading == "Мой раздел" &&
+                row.Example == "(1.2.3)", "Heading and counters must not appear together");
             Expect(doc, "(1.1) (1.2) (1.1) (1.1.1) (1.1.2) (1.2.1) (1.2.3)");
             var link = doc.Fields.Cast<Word.Field>().Single(f => f.Type == Word.WdFieldType.wdFieldRef);
             Check(link.Result.Text == "(1.2.1)", "Lost the REF after reopen");

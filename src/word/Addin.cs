@@ -33,6 +33,7 @@ namespace IndexWord
         Word.Application app;
         Office.IRibbonUI ribbon;
         WordShortcuts shortcuts;
+        MarkerDisplay markers;
         ReferencePicker picker;
         TagPopup tagPopup;
         bool useTags;
@@ -41,6 +42,7 @@ namespace IndexWord
         {
             app = (Word.Application)application;
             shortcuts = new WordShortcuts(app, Execute);
+            markers = new MarkerDisplay(app);
             app.WindowActivate += Activated;
             app.WindowBeforeRightClick += RightClick;
             app.DocumentBeforeClose += Closing;
@@ -51,7 +53,9 @@ namespace IndexWord
             if (shortcuts == null) return;
             CloseTag();
             ClosePicker();
+            Dialogs.CloseFormat();
             shortcuts.Dispose();
+            markers.Dispose();
             shortcuts = null;
             ribbon = null;
             try
@@ -72,6 +76,7 @@ namespace IndexWord
         public void Loaded(Office.IRibbonUI ui) { ribbon = ui; RefreshRibbon(); }
         void Activated(Word.Document doc, Word.Window window)
         {
+            if (Dialogs.FormatDocument != doc) Dialogs.CloseFormat();
             if (tagPopup != null && tagPopup.Document != doc) CloseTag();
             if (picker != null && picker.Document != doc) ClosePicker();
             RefreshRibbon();
@@ -79,6 +84,8 @@ namespace IndexWord
 
         void Closing(Word.Document doc, ref bool cancel)
         {
+            markers.Reset();
+            if (Dialogs.FormatDocument == doc) Dialogs.CloseFormat();
             if (tagPopup != null && tagPopup.Document == doc) CloseTag();
             if (picker != null && picker.Document == doc) ClosePicker();
         }
@@ -211,7 +218,11 @@ namespace IndexWord
                 else Commands.Execute(app, id, ShowTag);
             }
             catch (Exception ex) { CloseTag(); ClosePicker(); Warn(ex); }
-            finally { if (tagPopup != null) tagPopup.EndInsertion(); }
+            finally
+            {
+                if (id == "mergeSection" || id == "mergeAllSections" || id == "section") markers.Reset();
+                if (tagPopup != null) tagPopup.EndInsertion();
+            }
         }
 
         static void Warn(Exception ex)
@@ -265,6 +276,11 @@ namespace IndexWord
                 MathTypeExchange.Open(range, id == "toIndex");
                 return;
             }
+            if (id == "format")
+            {
+                Dialogs.Format(owner, range);
+                return;
+            }
             Word.UndoRecord undo = app.UndoRecord;
             undo.StartCustomRecord("index — формулы");
             try
@@ -283,26 +299,17 @@ namespace IndexWord
                         Numbers.Update(doc);
                         if (showTag != null) showTag(number, false);
                         break;
-                    case "format":
-                        int scope;
-                        string pattern = Dialogs.Format(owner, Numbers.Pattern(doc), range.Start != range.End, Styles(doc), out scope);
-                        if (pattern != null) Numbers.Format(range, pattern, scope);
-                        break;
                     case "update":
                         Numbers.Update(doc);
                         break;
-                    case "chapter":
-                        Numbers.SetBreak(range, null, new BreakSpec { Chapter = 0, Section = 1, Start = 1 });
-                        break;
                     case "section":
-                        Numbers.SetBreak(range, null, new BreakSpec { Chapter = -1, Section = 0, Start = 1 });
+                        Numbers.Split(range);
                         break;
-                    case "custom": case "modify":
-                        Word.Field previous = id == "modify" ? Numbers.PreviousBreak(range) : null;
-                        if (id == "modify" && previous == null)
-                            throw new InvalidOperationException("Перед курсором нет метки главы или раздела index.");
-                        BreakSpec spec = Dialogs.Break(owner, previous == null ? null : Numbers.ReadBreak(previous));
-                        if (spec != null) Numbers.SetBreak(range, previous, spec);
+                    case "mergeAllSections":
+                        Numbers.MergeAll(doc);
+                        break;
+                    case "mergeSection":
+                        Numbers.Merge(range);
                         break;
                 }
             }

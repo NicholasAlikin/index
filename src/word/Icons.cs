@@ -140,13 +140,6 @@ namespace IndexWord
                     g.DrawLine(blue, 2, 8, 13, 8);
                     g.DrawLine(accent, 2, 14, 14, 14);
                     break;
-                case "chapter":
-                    g.FillRectangle(blue.Brush, 1, 1, 14, 3);
-                    g.DrawLine(slate, 2, 7, 7, 7);
-                    g.DrawLine(slate, 2, 10, 6, 10);
-                    g.DrawLine(slate, 2, 13, 6, 13);
-                    Plus(g, accent);
-                    break;
                 case "breaks":
                 case "section":
                     g.DrawLine(blue, 2, 2, 14, 2);
@@ -156,17 +149,14 @@ namespace IndexWord
                     if (name == "breaks") g.DrawLine(blue, 9, 11, 14, 11);
                     else Plus(g, accent);
                     break;
-                case "custom":
-                case "modify":
-                    g.DrawLine(slate, 2, 2, 2, 14);
-                    g.FillPolygon(blue.Brush, new Point[] { new Point(2, 1), new Point(13, 1),
-                        new Point(10, 4), new Point(13, 7), new Point(2, 7) });
-                    if (name == "custom") Plus(g, accent);
-                    else
-                    {
-                        g.FillPolygon(accent.Brush, new Point[] { new Point(7, 15), new Point(8, 12),
-                            new Point(13, 7), new Point(15, 9), new Point(10, 14) });
-                    }
+                case "mergeAllSections":
+                case "mergeSection":
+                    g.DrawLine(blue, 2, 2, 14, 2);
+                    g.DrawLine(slate, 3, 5, 3, 11);
+                    g.DrawLine(slate, 3, 11, 6, 11);
+                    g.DrawLine(blue, 6, 6, 14, 6);
+                    g.DrawLine(accent, 8, 12, 15, 12);
+                    if (name == "mergeAllSections") g.DrawLine(accent, 8, 9, 15, 9);
                     break;
             }
         }
