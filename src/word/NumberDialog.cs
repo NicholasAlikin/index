@@ -15,7 +15,27 @@ namespace IndexWord
 
         internal static void CloseFormat()
         {
-            if (format != null) format.Close();
+            if (format == null) return;
+            // Word is switching documents or shutting down.
+            format.FormClosing -= ReturnToOwner;
+            format.Close();
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, int command);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+
+        static void ReturnToOwner(object sender, FormClosingEventArgs e)
+        {
+            if (e.Cancel || e.CloseReason != CloseReason.UserClosing) return;
+            var dialog = (Form)sender;
+            if (GetForegroundWindow() != dialog.Handle) return;
+            // Transfer activation before Windows chooses the next window in Z order.
+            const int GW_OWNER = 4;
+            IntPtr owner = GetWindow(dialog.Handle, GW_OWNER);
+            if (IsWindowVisible(owner) && !IsIconic(owner)) SetForegroundWindow(owner);
         }
 
         internal static void Format(IWin32Window owner, Word.Range range)
@@ -25,6 +45,7 @@ namespace IndexWord
             var rows = Numbers.Boundaries(doc, true);
             var row = rows[Numbers.Current(rows, range.Start)];
             format = new NumberDialog(doc, Commands.Styles(doc), row);
+            format.FormClosing += ReturnToOwner;
             format.FormClosed += delegate { format = null; };
             try { format.Show(owner); }
             catch { format.Dispose(); format = null; throw; }
@@ -205,13 +226,7 @@ namespace IndexWord
             }
 
             [DllImport("user32.dll")]
-            static extern bool IsIconic(IntPtr hwnd);
-            [DllImport("user32.dll")]
-            static extern bool IsWindowVisible(IntPtr hwnd);
-            [DllImport("user32.dll")]
             static extern bool ShowWindow(IntPtr hwnd, int command);
-            [DllImport("user32.dll")]
-            static extern bool SetForegroundWindow(IntPtr hwnd);
 
             void Apply()
             {
@@ -232,13 +247,9 @@ namespace IndexWord
                         }, all.Checked);
                     }
                     finally { undo.EndCustomRecord(); }
-                    bool focused = ContainsFocus;
+                    if (returnToWord && GetForegroundWindow() == Handle && IsIconic(frame))
+                        ShowWindow(frame, 9); // SW_RESTORE
                     Close();
-                    if (returnToWord && IsWindowVisible(frame))
-                    {
-                        if (IsIconic(frame)) ShowWindow(frame, 9); // SW_RESTORE
-                        if (focused) SetForegroundWindow(frame);
-                    }
                 }
                 catch (Exception ex) { MessageBox.Show(this, ex.Message, Text); }
             }
@@ -367,6 +378,7 @@ namespace IndexWord
         {
             var form = new Form { Text = "Разделы нумерации документа — index", ShowIcon = false, ShowInTaskbar = false,
                 StartPosition = FormStartPosition.CenterParent, Font = SystemFonts.MessageBoxFont };
+            form.FormClosing += ReturnToOwner;
             form.SuspendLayout();
             form.ClientSize = new Size(460, 290);
             var view = new ListView { View = View.Details, FullRowSelect = true, GridLines = true,
