@@ -8,12 +8,14 @@
 
 1. Скачайте [index-word-x64.zip](https://github.com/NicholasAlikin/index/releases/latest/download/index-word-x64.zip) из [последнего релиза](https://github.com/NicholasAlikin/index/releases/latest).
 2. Сохраните документы и закройте Word. Если index уже запущен, выберите **Σ → Выход из index** в области уведомлений.
-3. Распакуйте весь архив в постоянную папку, например `%LOCALAPPDATA%\Programs\index`. При обновлении замените файлы в прежней папке.
-4. Запустите `Index.WordSetup.exe`, проверьте путь и нажмите **Подключить**. Откройте Word и выберите вкладку **index**.
+3. Распакуйте весь архив в постоянную папку, например `C:\tools\index`. При обновлении замените файлы в прежней папке.
+4. При первичной установке запустите `Index.WordSetup.exe`, проверьте путь и нажмите **Подключить**. Откройте Word и выберите вкладку **index**.
 
 <p><img src="documentation/readme/setup.png" width="418" alt="Окно подключения вкладки index к Word с путём к папке программы"></p>
 
-Храните редактор `index.exe`, надстройку `Index.Word.dll` и утилиту `Index.WordSetup.exe` вместе. После переноса повторите шаг 4 в новой папке. В архиве также есть [памятка](documentation/INSTALL.txt) и [инструкция по установке](documentation/Index.WordSetup.md).
+* Храните редактор `index.exe`, надстройку `Index.Word.dll` и утилиту `Index.WordSetup.exe` вместе.<br>
+* После переноса повторите шаг 4 в новой папке. В архиве также есть [памятка](documentation/INSTALL.txt) и [инструкция по установке](documentation/Index.WordSetup.md).<br>
+* При обновлении и сохранении прежней папки установки шаг 4 можно не выполнять.
 
 ## Вкладка index в Word
 
